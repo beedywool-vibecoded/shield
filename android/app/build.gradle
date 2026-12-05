@@ -1,0 +1,75 @@
+apply plugin: 'com.android.application'
+
+import groovy.json.JsonSlurper
+
+// The version is web/package.json's (one place to bump): versionName as is, versionCode from it
+// (1.2.3 -> 10203). A v<version> tag builds the release (.github/workflows/release.yml).
+def webPackage = new JsonSlurper().parse(file('../../web/package.json'))
+def appVersion = webPackage.version as String
+def (major, minor, patch) = appVersion.tokenize('-')[0].tokenize('.').collect { it as int }
+
+// Release signing: the one key Beacon and Shield share (the CONTROL signature permission needs it),
+// from ~/.gradle/gradle.properties or the CI's ORG_GRADLE_PROJECT_* variables. Never in the repo.
+def keystore = findProperty('BEACONSHIELD_KEYSTORE')
+
+android {
+    namespace = "casa.mignon.shield"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "casa.mignon.shield"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode major * 10000 + minor * 100 + patch
+        versionName appVersion
+        aaptOptions {
+            // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storePassword findProperty('BEACONSHIELD_KEYSTORE_PASSWORD')
+                keyAlias findProperty('BEACONSHIELD_KEY_ALIAS')
+                keyPassword findProperty('BEACONSHIELD_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (keystore) signingConfig signingConfigs.release
+            // A lean APK: R8 shrinks the code, unused resources go
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+    packaging {
+        resources {
+            excludes += ['META-INF/*.version', 'META-INF/*.kotlin_module', 'kotlin/**', 'DebugProbesKt.bin']
+        }
+    }
+    lint {
+        abortOnError true
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:$rootProject.ext.androidxAppCompatVersion"
+    implementation "androidx.core:core-splashscreen:$rootProject.ext.coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$rootProject.ext.junitVersion"
+    // The real org.json for JVM tests (android.jar only has stubs)
+    testImplementation "org.json:json:20250517"
+}
+
+apply from: 'capacitor.build.gradle'

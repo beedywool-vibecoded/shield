@@ -1,0 +1,440 @@
+package casa.mignon.shield
+
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
+import android.nfc.NfcAdapter
+import android.nfc.Tag
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.result.ActivityResult
+import androidx.core.content.FileProvider
+import casa.mignon.shield.core.Config
+import casa.mignon.shield.core.KeyTag
+import casa.mignon.shield.core.Keys
+import casa.mignon.shield.core.Pin
+import casa.mignon.shield.core.Policy
+import casa.mignon.shield.core.ZoneClock
+import casa.mignon.shield.detect.Platform
+import casa.mignon.shield.nfc.KeyRecord
+import casa.mignon.shield.nfc.KeyTagOps
+import casa.mignon.shield.nfc.ScanError
+import com.getcapacitor.JSArray
+import com.getcapacitor.JSObject
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.ActivityCallback
+import com.getcapacitor.annotation.CapacitorPlugin
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * The web side's bridge (web/src/lib/shield.ts `ShieldPlugin`). It owns the rules of strict mode:
+ * while it is on, a change needs the PIN (a 5-minute session, gone when Shield leaves the screen)
+ * and may only make Shield stricter (Policy.loosens); only a paired key tag turns it off.
+ *
+ * Battery: NFC reader mode only while a key scan waits and Shield is in front, like Beacon.
+ */
+@CapacitorPlugin(name = "Shield")
+class ShieldPlugin : Plugin() {
+    private var pending: PluginCall? = null
+    private var pendingOp: String? = null
+    private var pendingName = ""
+    private val adapter: NfcAdapter? get() = NfcAdapter.getDefaultAdapter(context)
+    private val clock = ZoneClock()
+
+    override fun load() {
+        State.init(context)
+    }
+
+    // ---- Status ----
+
+    private fun status(): JSObject {
+        val s = State.strict
+        val now = System.currentTimeMillis()
+        val day = clock.day(now)
+        val today = JSObject()
+        Platform.entries.forEach { p ->
+            val c = State.stats.peek(day, p)
+            today.put(p.key, JSObject().put("b", c.blocks).put("ms", c.shortMs).put("o", c.opens))
+        }
+        val keys = JSArray()
+        s.keys.forEach { k -> keys.put(JSObject().put("uid", k.uid).put("name", k.name).put("added", k.added)) }
+        val a = adapter
+        return JSObject()
+            .put("config", JSObject(State.config.toJson().toString()))
+            .put("strict", JSObject()
+                .put("on", s.on)
+                .put("since", s.since)
+                .put("pinSet", s.pin != null)
+                .put("keys", keys)
+                .put("emergencyAt", s.emergencyAt)
+                .put("waitUntil", s.waitUntil)
+                .put("unlocked", now < State.pinSessionUntil))
+            .put("pausedUntil", State.pausedUntil)
+            .put("now", now)
+            .put("service", Control.serviceEnabled(context))
+            .put("admin", adminActive())
+            .put("nfc", JSObject().put("supported", a != null).put("enabled", a?.isEnabled == true))
+            .put("today", today)
+    }
+
+    @PluginMethod
+    fun status(call: PluginCall) = call.resolve(status())
+
+    @PluginMethod
+    fun stats(call: PluginCall) {
+        call.resolve(JSObject().put("days", JSObject(State.stats.toJson().toString())).put("today", clock.day(System.currentTimeMillis())))
+    }
+
+    // ---- Settings ----
+
+    /** In strict mode: the PIN session must be open. Rejects and returns false otherwise. */
+    private fun unlocked(call: PluginCall): Boolean {
+        if (!State.strict.on) return true
+        if (System.currentTimeMillis() < State.pinSessionUntil) return true
+        call.reject("Enter your PIN.", "pin")
+        return false
+    }
+
+    @PluginMethod
+    fun setConfig(call: PluginCall) {
+        val next = try { Config.parse(JSONObject(call.getObject("config")?.toString() ?: "{}")) } catch (e: Exception) { return call.reject("Bad request.", "io") }
+        if (!unlocked(call)) return
+        if (State.strict.on) Policy.loosens(State.config, next)?.let { return call.reject(it, "strict") }
+        State.setConfig(next)
+        call.resolve(status())
+    }
+
+    @PluginMethod
+    fun pause(call: PluginCall) {
+        if (State.strict.on) return call.reject(context.getString(R.string.strict_no_pause), "strict")
+        val minutes = (call.getInt("minutes") ?: 5).coerceIn(1, 15)
+        State.setPaused(System.currentTimeMillis() + minutes * 60_000L)
+        call.resolve(status())
+    }
+
+    @PluginMethod
+    fun resume(call: PluginCall) {
+        State.setPaused(0)
+        call.resolve(status())
+    }
+
+    // ---- PIN and strict mode ----
+
+    @PluginMethod
+    fun unlockPin(call: PluginCall) {
+        val pin = call.getString("pin").orEmpty()
+        val s = State.strict
+        val rec = s.pin ?: return call.reject("No PIN yet.", "io")
+        val now = System.currentTimeMillis()
+        if (now < s.waitUntil) return call.reject("Too many tries. Wait a moment.", "wait")
+        if (!Pin.verify(pin, rec)) {
+            State.setStrict(Pin.afterFailure(s, now))
+            return call.reject("Wrong PIN.", "wrong")
+        }
+        if (s.fails != 0) State.setStrict(s.copy(fails = 0, waitUntil = 0))
+        State.pinSessionUntil = now + SESSION_MS
+        call.resolve(status())
+    }
+
+    @PluginMethod
+    fun setPin(call: PluginCall) {
+        val pin = call.getString("pin").orEmpty()
+        if (!Pin.valid(pin)) return call.reject("The PIN must be 4 to 8 digits.", "io")
+        if (!unlocked(call)) return
+        State.setStrict(State.strict.copy(pin = Pin.make(pin), fails = 0, waitUntil = 0))
+        call.resolve(status())
+    }
+
+    @PluginMethod
+    fun strictOn(call: PluginCall) {
+        val s = State.strict
+        if (s.on) return call.resolve(status())
+        when {
+            s.pin == null -> return call.reject("Set a PIN first.", "not_ready")
+            s.keys.isEmpty() -> return call.reject("Pair a key tag first.", "not_ready")
+            !Control.serviceEnabled(context) -> return call.reject("Turn on Shield in Accessibility first.", "not_ready")
+        }
+        if (!State.config.enabled) State.setConfig(State.config.copy(enabled = true))
+        if (State.pausedUntil > 0) State.setPaused(0)
+        State.setStrict(s.copy(on = true, since = System.currentTimeMillis(), emergencyAt = 0))
+        State.pinSessionUntil = 0
+        call.resolve(status())
+    }
+
+    @PluginMethod
+    fun emergency(call: PluginCall) {
+        val s = State.strict
+        val request = call.getBoolean("request", true) == true
+        State.setStrict(if (request) s.requestEmergency(System.currentTimeMillis()) else s.cancelEmergency())
+        call.resolve(status())
+    }
+
+    @PluginMethod
+    fun removeKey(call: PluginCall) {
+        val s = State.strict
+        if (s.on) return call.reject(context.getString(R.string.strict_keys_locked), "strict")
+        val uid = call.getString("uid").orEmpty()
+        State.setStrict(s.copy(keys = s.keys.filter { it.uid != uid }))
+        call.resolve(status())
+    }
+
+    // ---- Key tags (NFC reader mode while a scan waits) ----
+
+    /** `op`: "pair" writes a new key on the tag; "unlock" checks a paired key and turns strict mode off. */
+    @PluginMethod
+    fun scan(call: PluginCall) {
+        val a = adapter ?: return call.reject("This phone has no NFC.", "no_nfc")
+        if (!a.isEnabled) return call.reject("NFC is off.", "nfc_off")
+        val op = call.getString("op")
+        if (op != "pair" && op != "unlock") return call.reject("Bad request.", "io")
+        if (op == "pair" && State.strict.on) return call.reject(context.getString(R.string.strict_keys_locked), "strict")
+        pending?.reject("Cancelled.", "cancelled")
+        pending = call
+        pendingOp = op
+        pendingName = call.getString("name").orEmpty().trim().take(40)
+        activity.runOnUiThread { enableReader() }
+    }
+
+    @PluginMethod
+    fun cancel(call: PluginCall) {
+        stopReader()
+        pending?.reject("Cancelled.", "cancelled")
+        pending = null
+        pendingOp = null
+        call.resolve()
+    }
+
+    private fun enableReader() {
+        val a = adapter ?: return
+        if (pending == null) return
+        val flags = NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
+            NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V
+        a.enableReaderMode(activity, { tag -> onTag(tag) }, flags, null)
+    }
+
+    private fun stopReader() {
+        activity?.runOnUiThread { runCatching { adapter?.disableReaderMode(activity) } }
+    }
+
+    // On the reader's binder thread
+    private fun onTag(tag: Tag) {
+        val call = pending ?: return
+        val op = pendingOp ?: return
+        try {
+            val uid = KeyTagOps.uid(tag)
+            val result = JSObject()
+            if (op == "pair") {
+                val s = State.strict
+                if (s.keys.any { Keys.normUid(it.uid) == Keys.normUid(uid) }) throw ScanError("wrong_tag", "This tag is already a key.")
+                val secret = Keys.newSecret()
+                KeyTagOps.write(tag, KeyRecord.message(secret))
+                // Read it back: a key that doesn't read is no key
+                if (!KeyRecord.secretOf(KeyTagOps.read(tag)).contentEquals(secret)) throw ScanError("lost", "The tag moved away. Hold it still and try again.")
+                val n = pendingName.ifEmpty { "Key ${s.keys.size + 1}" }
+                val key = KeyTag(uid, n, Keys.hash(uid, secret), System.currentTimeMillis())
+                State.setStrict(State.strict.let { it.copy(keys = it.keys + key) })
+                result.put("key", JSObject().put("uid", key.uid).put("name", key.name).put("added", key.added))
+            } else {
+                if (!Control.unlockWithKey(context, uid, KeyRecord.secretOf(KeyTagOps.read(tag)))) {
+                    throw ScanError("wrong_tag", "This tag isn't one of your keys.")
+                }
+            }
+            pending = null
+            pendingOp = null
+            stopReader()
+            result.put("status", status())
+            call.resolve(result)
+        } catch (e: ScanError) {
+            // A wrong tag or one pulled away early: keep waiting and say why
+            if (e.code == "wrong_tag" || e.code == "lost") {
+                notifyListeners("scanNote", JSObject().put("message", e.message))
+                return
+            }
+            pending = null
+            pendingOp = null
+            stopReader()
+            call.reject(e.message, e.code)
+        } catch (e: Exception) {
+            notifyListeners("scanNote", JSObject().put("message", "The tag moved away. Hold it still and try again."))
+        }
+    }
+
+    override fun handleOnResume() {
+        super.handleOnResume()
+        if (pending != null) enableReader()
+    }
+
+    override fun handleOnPause() {
+        super.handleOnPause()
+        runCatching { adapter?.disableReaderMode(activity) }
+        // The PIN's session ends when Shield leaves the screen
+        State.pinSessionUntil = 0
+    }
+
+    // ---- Phone access ----
+
+    private fun adminComponent() = ComponentName(context, AdminReceiver::class.java)
+    private fun adminActive() = context.getSystemService(DevicePolicyManager::class.java).isAdminActive(adminComponent())
+
+    @PluginMethod
+    fun openAccessibility(call: PluginCall) {
+        startOutside(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun requestAdmin(call: PluginCall) {
+        val i = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+            .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent())
+            .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, context.getString(R.string.admin_explanation))
+        activity.startActivity(i)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun openNfcSettings(call: PluginCall) {
+        startOutside(Intent(Settings.ACTION_NFC_SETTINGS))
+        call.resolve()
+    }
+
+    /** The kit's colors as the UI shows them, for the native overlay and wait screen (Theme.kt). */
+    @PluginMethod
+    fun setTheme(call: PluginCall) {
+        val mode = call.getString("mode") ?: "system"
+        val dark = call.getBoolean("dark", false) == true
+        val roles = call.getObject("roles") ?: JSObject()
+        val saved = State.theme ?: JSONObject()
+        saved.put("mode", mode)
+        saved.put(if (dark) "dark" else "light", JSONObject(roles.toString()))
+        State.theme = saved
+        call.resolve()
+    }
+
+    // ---- Files, links, updates (as Beacon) ----
+
+    @PluginMethod
+    fun saveFile(call: PluginCall) {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("application/json")
+            .putExtra(Intent.EXTRA_TITLE, call.getString("name") ?: "shield.json")
+        startActivityForResult(call, intent, "onSaved")
+    }
+
+    @ActivityCallback
+    private fun onSaved(call: PluginCall?, result: ActivityResult) {
+        call ?: return
+        val uri = result.data?.data ?: return call.resolve(JSObject().put("saved", false))
+        try {
+            context.contentResolver.openOutputStream(uri, "wt")?.use { it.write((call.getString("text") ?: "").toByteArray()) }
+            call.resolve(JSObject().put("saved", true))
+        } catch (e: Exception) {
+            call.reject("The backup was not saved.", "io")
+        }
+    }
+
+    @PluginMethod
+    fun openFile(call: PluginCall) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "application/octet-stream"))
+        startActivityForResult(call, intent, "onOpened")
+    }
+
+    @ActivityCallback
+    private fun onOpened(call: PluginCall?, result: ActivityResult) {
+        call ?: return
+        val uri = result.data?.data ?: return call.resolve(JSObject().put("text", JSONObject.NULL))
+        try {
+            val text = context.contentResolver.openInputStream(uri)?.use { s ->
+                val bytes = s.readNBytesCompat(1024 * 1024 + 1)
+                if (bytes.size > 1024 * 1024) throw IllegalStateException("too big")
+                String(bytes)
+            }
+            call.resolve(JSObject().put("text", text ?: JSONObject.NULL))
+        } catch (e: Exception) {
+            call.reject("This file could not be read.", "io")
+        }
+    }
+
+    @PluginMethod
+    fun openUrl(call: PluginCall) {
+        val url = call.getString("url") ?: return call.reject("No link.", "io")
+        if (!url.startsWith("https://")) return call.reject("Only https links open here.", "io")
+        startOutside(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        call.resolve()
+    }
+
+    /** Downloads the release's APK into the cache and opens Android's installer. Only https from GitHub. */
+    @PluginMethod
+    fun installApk(call: PluginCall) {
+        val url = call.getString("url") ?: return call.reject("No file.", "io")
+        val host = runCatching { URL(url).host }.getOrNull().orEmpty()
+        if (!url.startsWith("https://") || !(host == "github.com" || host.endsWith(".githubusercontent.com"))) {
+            return call.reject("Updates only come from GitHub.", "io")
+        }
+        // No canRequestPackageInstalls() check first: Android's installer handles that itself (it asks
+        // once, or every time with the newer "Ask always" choice, which reports false here). Sending
+        // people to the unknown-sources settings instead left them on a page with nothing to do.
+        Thread {
+            try {
+                val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+                val file = File(dir, "shield.apk")
+                fun open(u: String) = (URL(u).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                }
+                var conn = open(url)
+                // GitHub sends release files through a redirect to its file host: each hop is checked
+                var hops = 0
+                while (conn.responseCode in 300..399 && hops < 5) {
+                    val next = conn.getHeaderField("Location") ?: break
+                    val nextHost = runCatching { URL(next).host }.getOrNull().orEmpty()
+                    if (!next.startsWith("https://") || !(nextHost == "github.com" || nextHost.endsWith(".githubusercontent.com"))) {
+                        throw IllegalStateException("redirect")
+                    }
+                    conn.disconnect()
+                    conn = open(next)
+                    hops++
+                }
+                if (conn.responseCode != 200) throw IllegalStateException("HTTP ${conn.responseCode}")
+                conn.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                val install = Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                activity.runOnUiThread { context.startActivity(install) }
+                call.resolve()
+            } catch (e: Exception) {
+                call.reject("The update could not be downloaded.", "io")
+            }
+        }.start()
+    }
+
+    private fun startOutside(intent: Intent) {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    companion object {
+        const val SESSION_MS = 5 * 60_000L
+    }
+}
+
+private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(8192)
+    while (out.size() < limit) {
+        val n = read(buf, 0, minOf(buf.size, limit - out.size()))
+        if (n < 0) break
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}

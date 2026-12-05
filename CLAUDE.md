@@ -1,0 +1,152 @@
+# Shield
+
+Shield is an Android app that blocks short-video feeds: Instagram Reels, YouTube Shorts, TikTok's
+feeds, Facebook Reels and Snapchat Spotlight. The rest of each app stays open. Per-app switches,
+a daily allowance per app, a schedule, a 5-minute pause, an optional wait screen before chosen apps
+open, daily stats, and a **strict mode** that only an NFC key tag turns off. **Phone only**: no
+server, no sign-in, everything stays on the phone.
+
+It is a **Capacitor** app built like its sibling **Beacon** (`../beacon`): the UI is the owner's app
+template on the kit, **`@beedywool/kit`** ([beedywool-vibecoded/kit](https://github.com/beedywool-vibecoded/kit)),
+built from `web/` and wrapped by `android/`; the blocking is native Kotlin (an accessibility
+service). **Read the kit's docs/design.md (`node_modules/@beedywool/kit/docs/design.md`) before
+changing anything visible**, and keep the UI grandpa-simple: one clear path per page, few options.
+
+How detection works, app by app: [docs/detection.md](docs/detection.md). Beacon's "Shield on / off"
+action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beacon; change both).
+
+## Layout
+
+| Path                                                  | What                                                                                                                                                        |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `web/src/app.ts`, `main.ts`, `icons.ts`, `styles.css` | Name, mark, sections, theme; the kit's install (`pwa: false`, no sign-in, `updates` from GitHub releases)                                                   |
+| `web/src/views/`                                      | Shield (home), Limits, Stats, Settings (the kit's `SettingsPage`, no-auth form)                                                                             |
+| `web/src/components/`                                 | PIN dialogs, the "hold your key tag" dialog                                                                                                                 |
+| `web/src/lib/config.ts`                               | The settings' shape (a contract with `core/Config.kt`) and "only stricter" (mirrors `core/Policy.kt`)                                                       |
+| `web/src/lib/shield.ts`, `shieldFake.ts`              | The bridge's interface (`registerPlugin('Shield')`); the browser's stand-in (dev, screenshots, `window.shieldFake`)                                         |
+| `web/src/lib/state.ts`, `keyScan.ts`, `themeSync.ts`  | The status from native, PIN prompts around changes; key tag scans; the theme's colors sent to native                                                        |
+| `web/src/lib/stats.ts`, `backup.ts`                   | Stats sums; the backup file (Settings → Backup)                                                                                                             |
+| `android/app/src/main/assets/rules.json`              | **Every detection rule** (view ids, words, thresholds), versioned                                                                                           |
+| `…/shield/detect/`                                    | Pure Kotlin: `Node` (abstract tree), one detector per app, `SingleAllow`, the strict-mode `Guard`, `Rules`                                                  |
+| `…/shield/core/`                                      | Pure Kotlin: `Engine` (events → effects), `Config`, `Policy`, `Stats`, `Strict` (PIN, keys, emergency)                                                      |
+| `…/shield/service/`                                   | `ShieldService` (accessibility service), `AndroidNode`, `BlockOverlay` (the "Reels blocked" card)                                                           |
+| `…/shield/`                                           | `ShieldPlugin` (bridge), `State` (SharedPreferences), `FrictionActivity` (wait screen), `KeyActivity`, `ControlReceiver` (Beacon), `AdminReceiver`, `Theme` |
+| `…/shield/nfc/`                                       | `Ndef` (Beacon's encoder, own package), `KeyRecord`, `KeyTagOps` (pair / read a key tag)                                                                    |
+| `android/app/src/test/`                               | JVM tests: fixture trees per app, engine (limits, schedule, pause, wait screen), strict mode, keys, PIN                                                     |
+| `android/app/build.gradle`                            | Version from `web/package.json`, release signing from `BEACONSHIELD_*` properties, R8 + resource shrink                                                     |
+| `tools/build-app-icons.mjs`, `screenshots.mjs`        | Favicon and adaptive icon (shape at 55 %); screenshots with the fake bridge                                                                                 |
+| `.github/workflows/release.yml`                       | A `v*` tag: checks, web and JVM tests, signed APK attached to the release                                                                                   |
+
+## How the pieces talk
+
+- **Native is the authority.** Settings, strict mode, stats and the pause live in SharedPreferences
+  `shield` (`State.kt`), not in Capacitor Preferences: the service reads them without the WebView,
+  and strict mode can't be bypassed by editing web storage. The web side calls `Shield.<method>()`
+  and shows the `Status` it gets back. It mirrors `Policy.loosens` only to grey out what strict mode
+  would refuse; the native side refuses again.
+- **Errors** reject with a `code` (`ErrorCode` in `shield.ts`: `pin`, `wait` (PIN lockout), `strict`,
+  `not_ready`, `wrong`, `wrong_tag`, the NFC ones, `io`) and a message written for people. `guarded()` in `state.ts` asks the PIN on
+  `pin` and retries; other messages go to the snackbar as they are.
+- **The service** (`ShieldService`) turns events into `Engine.note()` (cheap, every event) and, at
+  most once per throttle window, `Engine.evaluate()` (reads the window). Effects come back: leave
+  (Back, Home, a click, a tap gesture), show the wait screen, check again later. `apply()` re-reads
+  `State` on every change (listeners) and sets the listened packages with `setServiceInfo`.
+- **Strict mode**: needs a PIN, at least one key tag and the accessibility service. While on: every
+  change needs the PIN (a 5-minute session, cleared when the app goes to the background) and may only
+  tighten; no pause; key tags can't be added or removed; Shield can't be turned off (Beacon's "turn
+  off" is refused too); the service also listens to Settings and the installers and leaves Shield's
+  App info, device admin, accessibility and uninstall screens. It ends with a paired key tag, or 24 h
+  after "Lost your key?" (cancellable; settled lazily when State is read, no alarm).
+- **Key tags**: pairing writes one external record `casa.mignon.shield:k` holding a random 16-byte
+  secret; Shield keeps the tag's UID and SHA-256 of UID + secret, never the secret. Unlocking reads
+  the tag (in the app with reader mode, or with the app closed through `KeyActivity`'s
+  `NDEF_DISCOVERED` filter) and compares against every stored hash in constant time.
+- **The block card and the wait screen** are native views in the theme's colors: the web side sends
+  the computed kit color roles (`setTheme`) whenever the theme changes; without them, the kit's
+  baseline light and dark roles.
+- **Beacon**: `ControlReceiver` (`SET_ENABLED`, signature permission `casa.mignon.shield.permission.CONTROL`,
+  same key as Beacon). "Turn on" always works; "turn off" is refused in strict mode (a toast says so).
+- **Updates**: the kit's About card checks the latest GitHub release (`githubReleaseUpdater`); the APK
+  is downloaded (redirects followed by hand, GitHub hosts only) and Android's installer opens
+  (`Shield.installApk`, `REQUEST_INSTALL_PACKAGES`, FileProvider).
+
+## Battery and size rules
+
+Battery comes first: Shield runs all day on the owner's phone.
+
+- **Listen to as little as possible.** `packageNames` is set at runtime to the apps switched on
+  (plus apps with a wait screen; plus launchers only while a wait screen is on; plus Settings and the
+  installers only while strict mode is on). Nothing on: a dummy package, so no event arrives at all.
+- **Only three event types** (window state, window content, view scrolled), `notificationTimeout`
+  120 ms. No key events, no clicks, no windows-changed events.
+- **Event-driven, never polling.** No loop, no timer while an app is open. One pending `Handler`
+  callback for the throttled check and one for a delayed re-check, reused by later events.
+- **Cheap first.** `note()` reads no tree. Scroll events are dropped unless an allowance is counting
+  swipes. Checks are throttled (150 ms; 350 ms for apps that need a walk). Id-based apps use
+  `findAccessibilityNodeInfosByViewId` (no walk, no fallback walk). TikTok, Facebook and the strict
+  guard walk once per check with a node budget and a depth cap. Every node is released at the end of
+  the check (`NodeScope`).
+- **Minutes from event times**, a gap capped at 30 s. Schedules and the emergency timer are checked
+  when something happens, never by an alarm.
+- **No foreground service, no wakelock, no WorkManager or JobScheduler, no alarms, no boot receiver,
+  no usage access.** Android keeps an enabled accessibility service alive. Receivers: Beacon's
+  control broadcast and the device admin only.
+- **The WebView never runs in the background.** The block card and the wait screen are native views;
+  `FrictionActivity` and `KeyActivity` never load the WebView. NFC reader mode runs only while the app
+  waits for a tag in front.
+- **Stats** are written at most every 15 s and when the service stops.
+- **Lean APK**: R8 and `shrinkResources`, vector icons only, two Capacitor plugins (`@capacitor/app`,
+  core). The release APK is about 1 MB.
+
+## Never
+
+- Edit, copy or shadow a kit file: use an extension point, or change the kit and release it (the
+  kit's CLAUDE.md).
+- Put the keystore or its passwords in the repo. They live in `~/.android/beaconshield-release.jks`,
+  `~/.gradle/gradle.properties` and the repo's Actions secrets.
+- Sign Shield with another key than Beacon's: the control permission stops working, and Android
+  refuses the update over an installed copy.
+- Store or log a key tag's secret, or compare key hashes with an early exit.
+- Let strict mode be loosened by another path (backup import, Beacon, a web call): every write goes
+  through the same native checks.
+- Add a polling loop, a foreground service, a wakelock, an alarm or a "keep alive" worker.
+- Hard-code a color, use a browser control where a kit component exists, let something pop in, or
+  write UI text that explains how the app works inside (the kit's design.md, §7, §9, §14).
+
+## Commands
+
+Every heavy command under the cap, in `background.slice`:
+`systemd-run --user --scope -q --slice=background.slice -p MemoryMax=3G -p MemorySwapMax=0 <cmd>`.
+
+```sh
+npm install && npm run format && npm run lint                  # root: Prettier and ESLint (web, tools)
+cd web && npm install && npm run build && npm test             # vue-tsc + vite, then node:test
+cd web && npm run dev                                          # the UI in a browser with the fake bridge
+cd web && npx cap sync android                                 # copy web/dist and the plugins into android/
+cd android && ./gradlew --no-daemon testDebugUnitTest          # JVM tests (detectors, engine, strict, keys)
+cd android && ./gradlew --no-daemon lintDebug assembleRelease
+node tools/build-app-icons.mjs                                 # favicon + adaptive icon from the glyph
+cd web && npm run icons                                        # icon font subset after adding an icon
+PW_MODULES=<node_modules with playwright-core> node tools/screenshots.mjs http://localhost:4173 screenshots/<version>/<feature>
+```
+
+Gradle: JDK 21 (`gradle/gradle-daemon-jvm.properties`), `-Xmx2g`, Kotlin in process, `--no-daemon`.
+The SDK path is in `android/local.properties` (not committed). Don't run the emulator on the owner's
+PC (it doesn't fit in memory): detection is tested on JVM fixtures, then on a real phone.
+
+When an app changes its screens: reproduce with a fixture in `android/app/src/test/.../Fixtures.kt`
+(an `F` tree with the new ids or labels), fix `rules.json`, bump its `version`.
+
+## Lists
+
+Rows that belong together are one `.linked` list (20 px outer corners, 6 px between, 2 px apart):
+the per-app switches, the daily times (the kit's `SectionList`), the wait-screen apps, the stats per
+app, the key tags. Never separate rounded cards stacked with gaps. `tools/screenshots.mjs` logs every
+visible linked list's corners and gaps. `docs/audit-0.1.0.md` is the page-by-page check against the
+kit's rules.
+
+## Screenshots
+
+`screenshots/<web version>/<feature>/` (ignored by git), from the built app in Chromium with the fake
+bridge (`tools/screenshots.mjs`): 360 px, 1200 px, light and dark. Every page and dialog, strict mode
+on and off.

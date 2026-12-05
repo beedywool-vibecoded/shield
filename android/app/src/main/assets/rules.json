@@ -1,0 +1,136 @@
+{
+    "version": 1,
+    "updated": "2026-12-05",
+    "about": "Detection rules read by the Kotlin engine (docs/detection.md). Fix view ids and words here when an app changes, bump version.",
+    "timing": {
+        "debounceMs": 800,
+        "tabGapMs": 1200,
+        "recheckMs": 900,
+        "maxGapMs": 30000,
+        "throttleMs": 150,
+        "walkThrottleMs": 350,
+        "openGapMs": 600000
+    },
+    "single": { "armMs": 5000, "scrollFrac": 0.12, "lostMs": 1500, "graceMs": 1500, "dmGraceMs": 600 },
+    "instagram": {
+        "packages": ["com.instagram.android"],
+        "viewer": [
+            "com.instagram.android:id/clips_viewer_view_pager",
+            "com.instagram.android:id/clips_viewer_container",
+            "com.instagram.android:id/clips_viewer_video_layout"
+        ],
+        "reelsTab": "com.instagram.android:id/clips_tab",
+        "dmTab": "com.instagram.android:id/direct_tab",
+        "author": "com.instagram.android:id/clips_author_username",
+        "dmComposer": "com.instagram.android:id/reel_viewer_message_composer",
+        "linkActivities": [
+            "com.instagram.urlhandlers.clips.ClipsUrlHandlerActivity",
+            "com.instagram.urlhandlers.media.MediaUrlHandlerActivity"
+        ]
+    },
+    "youtube": {
+        "packages": ["com.google.android.youtube"],
+        "viewer": [
+            "com.google.android.youtube:id/reel_recycler",
+            "com.google.android.youtube:id/reel_player_page_container",
+            "com.google.android.youtube:id/shorts_player_container"
+        ]
+    },
+    "snapchat": {
+        "packages": ["com.snapchat.android"],
+        "viewer": ["com.snapchat.android:id/spotlight_container"],
+        "tab": "com.snapchat.android:id/ngs_spotlight_icon_container",
+        "opera": "com.snapchat.android:id/opera_viewer",
+        "favorite": "com.snapchat.android:id/favorite"
+    },
+    "tiktok": {
+        "packages": ["com.zhiliaoapp.musically", "com.ss.android.ugc.trill"],
+        "maxNodes": 1200,
+        "maxDepth": 40,
+        "band": 0.24,
+        "tabMaxH": 0.15,
+        "tabSuffix": "(?:,?\\s+(?:tab(?: \\d+ of \\d+)?|selected|not selected))+$",
+        "tabs": {
+            "for_you": ["for you", "para ti", "pour toi", "für dich", "per te", "para você", "おすすめ", "لك"],
+            "following": ["following", "siguiendo", "abonnements", "folge ich", "seguiti", "seguindo", "フォロー中", "أتابعه"],
+            "friends": ["friends", "amigos", "amis", "freunde", "amici", "友達", "الأصدقاء"],
+            "local": ["local", "nearby", "à proximité", "in der nähe", "nelle vicinanze", "近く", "قريب"],
+            "community": ["community", "comunidad", "communauté", "gemeinschaft", "comunità", "comunidade", "コミュニティ", "المجتمع"],
+            "stem": ["stem"],
+            "home": ["home", "inicio", "accueil", "startseite", "início", "ホーム", "الرئيسية"],
+            "inbox": [
+                "inbox", "messages", "notifications", "notifications and messages", "activity", "bandeja de entrada",
+                "boîte de réception", "posteingang", "posta in arrivo", "caixa de entrada", "受信トレイ", "صندوق الوارد"
+            ],
+            "profile": ["profile", "perfil", "profil", "profilo", "プロフィール", "الملف الشخصي"],
+            "shop": ["shop", "tiktok shop", "mall"],
+            "live": ["live"]
+        },
+        "feedTabs": ["for_you", "following", "friends", "local", "community", "stem", "shop", "live"],
+        "allowedTopTabs": [],
+        "actions": ["like", "comment", "share", "save", "favorite", "bookmark"],
+        "rail": { "minX": 0.65, "minY": 0.2, "maxY": 0.88, "maxW": 0.45, "maxH": 0.2, "minActions": 2 },
+        "dmMarkers": ["back to chat", "reply privately"]
+    },
+    "facebook": {
+        "packages": ["com.facebook.katana"],
+        "maxNodes": 900,
+        "maxDepth": 40,
+        "full": { "w": 0.75, "h": 0.65 },
+        "list": "android:id/list",
+        "reelButton": "Reel by ",
+        "reelDescriptions": [
+            "swipe up to see more",
+            "navigate to your reels profile",
+            "accedi al tuo profilo di reels",
+            "reel details",
+            "dettagli del reel"
+        ],
+        "audioMarkers": [
+            " · original audio", "original audio", "'s reels", "audio original", " reels de ", "originalton",
+            " reels von ", " reel di ", "المقطع الصوتي الأصلي", "الصوت الأصلي", "ريلز"
+        ],
+        "tabNames": [
+            "home", "reels", "video", "videos", "watch", "marketplace", "notifications", "profile", "menu", "friends",
+            "groups", "dating", "news", "inicio", "vídeo", "amigos", "grupos", "notificaciones", "perfil", "menú",
+            "accueil", "vidéo", "amis", "groupes", "profil", "startseite", "freunde", "gruppen", "benachrichtigungen",
+            "notifiche", "amici", "gruppi", "profilo", "início", "notificações", "الرئيسية", "ريلز", "الفيديو"
+        ],
+        "tabSuffix": "[,،]\\s*[^,،]*[\\d٠-٩۰-۹]+[^,،]*[\\d٠-٩۰-۹]+",
+        "reelsTab": "^(reels|ريلز|video|videos|vídeo|vidéo|watch|الفيديو)([,،]|$)",
+        "homeTab": "^(home|inicio|início|accueil|startseite|الرئيسية|الصفحة الرئيسية)([,،]|$)",
+        "chatHints": [
+            "message", "type a message", "send a message", "aa message", "escribe un mensaje", "écrire un message",
+            "nachricht schreiben", "scrivi un messaggio", "escreva uma mensagem", "メッセージを入力", "اكتب رسالة"
+        ],
+        "author": [
+            "^(.+?)\\s*[·•]\\s*(?:original audio|audio original|audio originale|originalton|áudio original)",
+            "^(?:view (.+?)'s reels|ver reels de (.+)|voir les reels de (.+)|visualizza i reel di (.+))$"
+        ]
+    },
+    "guard": {
+        "packages": [
+            "com.android.settings",
+            "com.google.android.packageinstaller",
+            "com.android.packageinstaller",
+            "com.samsung.android.packageinstaller"
+        ],
+        "installers": [
+            "com.google.android.packageinstaller",
+            "com.android.packageinstaller",
+            "com.samsung.android.packageinstaller"
+        ],
+        "maxNodes": 500,
+        "maxDepth": 30,
+        "uninstall": ["uninstall", "désinstaller", "deinstallieren", "desinstalar", "disinstalla"],
+        "admin": [
+            "device admin", "admin app", "deactivate", "désactiver cette application", "administrateur",
+            "geräteadministrator", "administrador del dispositivo", "amministratore dispositivo"
+        ],
+        "appInfo": [
+            "force stop", "forcer l'arrêt", "beenden erzwingen", "forzar detención", "forza interruzione",
+            "forçar parada", "uninstall", "désinstaller", "deinstallieren", "desinstalar", "disinstalla"
+        ],
+        "accessibility": ["use %s", "utiliser %s", "%s verwenden", "usar %s", "usa %s", "%s shortcut", "raccourci %s"]
+    }
+}

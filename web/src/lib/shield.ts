@@ -1,0 +1,105 @@
+// The bridge to Shield's native plugin (android/…/ShieldPlugin.kt). The native side keeps the
+// settings and enforces strict mode; this side shows and edits them. In a browser (development,
+// screenshots) the fake in shieldFake.ts stands in, so every page can be shown without a phone.
+import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import type { Config, PlatformKey } from './config';
+
+export interface DayCounts {
+    /** Blocks */
+    b: number;
+    /** Short-video time, ms */
+    ms: number;
+    /** Openings of the app */
+    o: number;
+}
+
+export interface KeyInfo {
+    uid: string;
+    name: string;
+    added: number;
+}
+
+export interface Status {
+    config: Config;
+    strict: {
+        on: boolean;
+        since: number;
+        pinSet: boolean;
+        keys: KeyInfo[];
+        /** When the emergency unlock opens (0: not asked) */
+        emergencyAt: number;
+        /** Too many wrong PINs: no try before this */
+        waitUntil: number;
+        /** The PIN was typed in the last 5 minutes */
+        unlocked: boolean;
+    };
+    pausedUntil: number;
+    /** The phone's clock when this was read */
+    now: number;
+    /** Shield's accessibility service is on */
+    service: boolean;
+    /** Uninstall protection (device admin) is on */
+    admin: boolean;
+    nfc: { supported: boolean; enabled: boolean };
+    today: Record<PlatformKey, DayCounts>;
+}
+
+/** Why a call failed: `code` for the app's logic, `message` written for people. */
+export type ErrorCode =
+    | 'pin'
+    | 'wrong'
+    | 'wait'
+    | 'strict'
+    | 'not_ready'
+    | 'cancelled'
+    | 'no_nfc'
+    | 'nfc_off'
+    | 'lost'
+    | 'unsupported'
+    | 'read_only'
+    | 'too_big'
+    | 'wrong_tag'
+    | 'io';
+
+export type ScanOp = { op: 'pair'; name: string } | { op: 'unlock' };
+
+export interface ShieldPlugin {
+    status(): Promise<Status>;
+    /** Every day kept: { "2026-12-05": { instagram: { b, ms, o } } } and today's key */
+    stats(): Promise<{ days: Record<string, Partial<Record<PlatformKey, DayCounts>>>; today: string }>;
+    /** Rejects 'pin' (strict mode: type the PIN) or 'strict' (it would loosen) */
+    setConfig(o: { config: Config }): Promise<Status>;
+    pause(o: { minutes: number }): Promise<Status>;
+    resume(): Promise<Status>;
+    /** Opens a 5-minute session for changes in strict mode; rejects 'wrong' or 'wait' */
+    unlockPin(o: { pin: string }): Promise<Status>;
+    setPin(o: { pin: string }): Promise<Status>;
+    /** Rejects 'not_ready' with what is missing */
+    strictOn(): Promise<Status>;
+    emergency(o: { request: boolean }): Promise<Status>;
+    removeKey(o: { uid: string }): Promise<Status>;
+    /** Waits for a tag: 'pair' writes a new key on it, 'unlock' turns strict mode off with a paired key */
+    scan(o: ScanOp): Promise<{ status: Status; key?: KeyInfo }>;
+    cancel(): Promise<void>;
+    openAccessibility(): Promise<void>;
+    requestAdmin(): Promise<void>;
+    openNfcSettings(): Promise<void>;
+    /** The colors the UI shows, for Shield's native screens (overlay card, wait screen) */
+    setTheme(o: { mode: string; dark: boolean; roles: Record<string, string> }): Promise<void>;
+    saveFile(o: { name: string; text: string }): Promise<{ saved: boolean }>;
+    openFile(): Promise<{ text: string | null }>;
+    openUrl(o: { url: string }): Promise<void>;
+    installApk(o: { url: string }): Promise<void>;
+    /** While a scan waits: a wrong tag or one moved away too early (the wait goes on) */
+    addListener(event: 'scanNote', fn: (e: { message: string }) => void): Promise<PluginListenerHandle>;
+}
+
+export const Shield = registerPlugin<ShieldPlugin>('Shield', {
+    web: () => import('./shieldFake').then((m) => new m.FakeShield()),
+});
+
+/** The code and message of a rejected bridge call. */
+export function bridgeError(e: unknown): { code: ErrorCode; message: string } {
+    const err = e as { code?: string; message?: string };
+    return { code: (err?.code ?? 'io') as ErrorCode, message: err?.message || 'Something went wrong. Try again.' };
+}

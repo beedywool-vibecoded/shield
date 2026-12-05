@@ -1,0 +1,396 @@
+<script setup lang="ts">
+// Settings: the kit's page without sign-in (General: Appearance, then Shield's cards, About with the
+// GitHub releases check). Shield's cards: Strict mode (PIN, key tags, turn on; off only with a key
+// tag or the 24-hour emergency unlock), Phone access (accessibility, uninstall protection, NFC) and
+// Backup (the settings as one file).
+import { computed, ref } from 'vue';
+import Icon from '@beedywool/kit/components/Icon.vue';
+import SettingsPage from '@beedywool/kit/components/SettingsPage.vue';
+import M3Dialog from '@beedywool/kit/components/M3Dialog.vue';
+import M3Reveal from '@beedywool/kit/components/M3Reveal.vue';
+import RollingText from '@beedywool/kit/components/RollingText.vue';
+import { toast } from '@beedywool/kit/lib/ui';
+import { confirmAction, confirmDelete } from '@beedywool/kit/lib/confirm';
+import { now, shortLeft } from '@beedywool/kit/lib/format';
+import NewPinDialog from '@/components/NewPinDialog.vue';
+import { Shield, bridgeError, type KeyInfo } from '@/lib/shield';
+import { guarded, state } from '@/lib/state';
+import { holdKey } from '@/lib/keyScan';
+import { backupName, makeBackup, parseBackup } from '@/lib/backup';
+
+const s = computed(() => state.status!);
+const strict = computed(() => s.value.strict);
+const emergencyLeft = computed(() => Math.max(0, strict.value.emergencyAt - now.value));
+
+const dateText = (t: number) =>
+    new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) +
+    ', ' +
+    new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+/** What is still missing before strict mode can be turned on */
+const missing = computed(() => {
+    if (!strict.value.pinSet) return 'Set a PIN first.';
+    if (!strict.value.keys.length) return 'Pair a key tag first.';
+    if (!s.value.service) return 'Turn on accessibility access first.';
+    return '';
+});
+
+const pinOpen = ref(false);
+
+// Pairing: name the tag, then hold it
+const pairOpen = ref(false);
+const keyName = ref('');
+function startPair() {
+    keyName.value = '';
+    pairOpen.value = true;
+}
+async function pair() {
+    pairOpen.value = false;
+    const r = await holdKey(
+        { op: 'pair', name: keyName.value.trim() },
+        'Hold a tag',
+        'Hold the tag to the back of your phone.'
+    );
+    if (r?.key) toast(`${r.key.name} is a key.`);
+}
+async function removeKey(k: KeyInfo) {
+    if (!(await confirmDelete(k.name, 'This tag stops being a key.', 'Remove'))) return;
+    await guarded(() => Shield.removeKey({ uid: k.uid }), 'Key removed.');
+}
+
+async function turnOn() {
+    const ok = await confirmAction(
+        'Turn on strict mode?',
+        'Only a key tag turns it off. Settings can only get stricter, and Shield cannot be uninstalled.',
+        'Turn on'
+    );
+    if (!ok) return;
+    const st = await guarded(() => Shield.strictOn(), 'Strict mode is on.');
+    if (st && !st.admin) void Shield.requestAdmin();
+}
+
+async function turnOff() {
+    const r = await holdKey({ op: 'unlock' }, 'Hold your key tag', 'Hold a paired key tag to the back of your phone.');
+    if (r) toast('Strict mode is off.');
+}
+
+async function emergency() {
+    const ok = await confirmAction(
+        'Unlock in 24 hours?',
+        'Strict mode turns off in 24 hours. You can cancel until then.',
+        'Start'
+    );
+    if (ok) await guarded(() => Shield.emergency({ request: true }), 'Emergency unlock started.');
+}
+const cancelEmergency = () => guarded(() => Shield.emergency({ request: false }), 'Emergency unlock cancelled.');
+
+// Backup
+const busy = ref(false);
+async function exportBackup() {
+    busy.value = true;
+    try {
+        const text = JSON.stringify(makeBackup(s.value.config), null, 2);
+        const { saved } = await Shield.saveFile({ name: backupName(), text });
+        if (saved) toast('Backup saved.');
+    } catch {
+        toast('The backup was not saved.', true);
+    } finally {
+        busy.value = false;
+    }
+}
+async function importBackup() {
+    busy.value = true;
+    try {
+        const { text } = await Shield.openFile();
+        if (text === null) return;
+        const backup = parseBackup(text);
+        const ok = await confirmAction(
+            'Replace your settings?',
+            "Shield's settings are replaced by the backup's.",
+            'Replace'
+        );
+        if (!ok) return;
+        await guarded(() => Shield.setConfig({ config: backup.config }), 'Backup restored.');
+    } catch (e) {
+        toast(e instanceof Error ? e.message : bridgeError(e).message, true);
+    } finally {
+        busy.value = false;
+    }
+}
+</script>
+
+<template>
+    <SettingsPage :auth="false">
+        <template #general>
+            <section class="card stack strict">
+                <div class="card-head">
+                    <Icon name="lock" />
+                    <h2>Strict mode</h2>
+                    <span v-if="strict.on" class="chip">On</span>
+                </div>
+                <p class="muted small lead">
+                    {{
+                        strict.on
+                            ? `On since ${dateText(strict.since)}. Only a key tag turns it off.`
+                            : 'Hard to turn off: only a key tag does it.'
+                    }}
+                </p>
+
+                <div class="setting">
+                    <Icon name="pin" :size="20" class="muted" />
+                    <div class="grow">
+                        <div>PIN</div>
+                        <div class="muted small">{{ strict.pinSet ? 'Asked before any change.' : 'Not set.' }}</div>
+                    </div>
+                    <button type="button" class="btn btn-tonal st" @click="pinOpen = true">
+                        {{ strict.pinSet ? 'Change' : 'Set' }}
+                    </button>
+                </div>
+
+                <div class="setting keys-head">
+                    <Icon name="contactless" :size="20" class="muted" />
+                    <div class="grow">
+                        <div>Key tags</div>
+                        <div class="muted small">
+                            {{
+                                strict.keys.length
+                                    ? strict.on
+                                        ? "Can't change while strict mode is on."
+                                        : 'Any of them turns strict mode off.'
+                                    : 'An NFC tag that turns strict mode off.'
+                            }}
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        class="btn btn-tonal st"
+                        :disabled="strict.on || !s.nfc.supported"
+                        @click="startPair"
+                    >
+                        <Icon name="plus" :size="18" /> Add
+                    </button>
+                </div>
+                <TransitionGroup v-if="strict.keys.length" tag="div" name="list" class="linked list-wrap keys">
+                    <div v-for="k in strict.keys" :key="k.uid" class="key-row">
+                        <Icon name="key" :size="20" />
+                        <div class="grow">
+                            <div class="ellipsis">{{ k.name }}</div>
+                            <div class="muted small">Added {{ dateText(k.added) }}</div>
+                        </div>
+                        <button
+                            v-tip="`Remove ${k.name}`"
+                            type="button"
+                            class="icon-btn st"
+                            :aria-label="`Remove ${k.name}`"
+                            :disabled="strict.on"
+                            @click="removeKey(k)"
+                        >
+                            <Icon name="remove" />
+                        </button>
+                    </div>
+                </TransitionGroup>
+
+                <div class="actions">
+                    <template v-if="!strict.on">
+                        <button type="button" class="btn btn-filled st" :disabled="Boolean(missing)" @click="turnOn">
+                            <Icon name="lock" :size="18" /> Turn on strict mode
+                        </button>
+                        <span v-if="missing" class="muted small">{{ missing }}</span>
+                    </template>
+                    <template v-else>
+                        <button type="button" class="btn btn-filled st" :disabled="!s.nfc.supported" @click="turnOff">
+                            <Icon name="contactless" :size="18" /> Turn off with a key tag
+                        </button>
+                        <button v-if="!strict.emergencyAt" type="button" class="btn btn-text st" @click="emergency">
+                            Lost your key?
+                        </button>
+                    </template>
+                </div>
+                <M3Reveal :show="strict.on && strict.emergencyAt > 0">
+                    <div class="em-wrap">
+                        <div class="emergency note-card">
+                            <Icon name="emergency" />
+                            <div class="grow">
+                                <div>Emergency unlock</div>
+                                <div class="small left">
+                                    Strict mode turns off in <RollingText :text="shortLeft(emergencyLeft)" />
+                                </div>
+                            </div>
+                            <button type="button" class="btn btn-tonal st" @click="cancelEmergency">Cancel</button>
+                        </div>
+                    </div>
+                </M3Reveal>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <Icon name="phone" />
+                    <h2>Phone access</h2>
+                </div>
+                <div class="setting">
+                    <Icon name="accessibility" :size="20" class="muted" />
+                    <div class="grow">
+                        <div>Accessibility</div>
+                        <div class="muted small">
+                            {{ s.service ? 'On: Shield can block.' : 'Needed to block anything.' }}
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        class="btn st"
+                        :class="s.service ? 'btn-tonal' : 'btn-filled'"
+                        @click="Shield.openAccessibility()"
+                    >
+                        {{ s.service ? 'Settings' : 'Turn on' }}
+                    </button>
+                </div>
+                <div class="setting">
+                    <Icon name="shield" :size="20" class="muted" />
+                    <div class="grow">
+                        <div>Uninstall protection</div>
+                        <div class="muted small">
+                            {{
+                                s.admin
+                                    ? 'On.'
+                                    : strict.on
+                                      ? 'Off: turn it on for strict mode.'
+                                      : 'Used by strict mode.'
+                            }}
+                        </div>
+                    </div>
+                    <button
+                        v-if="!s.admin"
+                        type="button"
+                        class="btn st"
+                        :class="strict.on ? 'btn-filled' : 'btn-tonal'"
+                        @click="Shield.requestAdmin()"
+                    >
+                        Turn on
+                    </button>
+                </div>
+                <div class="setting">
+                    <Icon name="nfc" :size="20" class="muted" />
+                    <div class="grow">
+                        <div>NFC</div>
+                        <div class="muted small">
+                            {{
+                                !s.nfc.supported
+                                    ? 'This phone has no NFC.'
+                                    : s.nfc.enabled
+                                      ? 'On.'
+                                      : 'Off: key tags need it.'
+                            }}
+                        </div>
+                    </div>
+                    <button
+                        v-if="s.nfc.supported"
+                        type="button"
+                        class="btn btn-tonal st"
+                        @click="Shield.openNfcSettings()"
+                    >
+                        {{ s.nfc.enabled ? 'Settings' : 'Turn on' }}
+                    </button>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <Icon name="backup" />
+                    <h2>Backup</h2>
+                </div>
+                <div class="setting">
+                    <div class="grow">
+                        <div>Settings</div>
+                        <div class="muted small">One file, to keep or move to another phone.</div>
+                    </div>
+                    <div class="acts">
+                        <button type="button" class="btn btn-tonal st" :disabled="busy" @click="exportBackup">
+                            <Icon name="download" :size="18" /> Export
+                        </button>
+                        <button type="button" class="btn btn-text st" :disabled="busy" @click="importBackup">
+                            <Icon name="restore" :size="18" /> Import
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <NewPinDialog v-model="pinOpen" :change="strict.pinSet" />
+            <M3Dialog v-model="pairOpen" title="Add a key tag">
+                <form id="pair" class="form" @submit.prevent="pair">
+                    <p class="muted small">Anything on the tag is replaced.</p>
+                    <label class="tf">
+                        <span class="lbl">Name</span>
+                        <input
+                            v-model="keyName"
+                            type="text"
+                            maxlength="40"
+                            placeholder="Desk drawer"
+                            autocomplete="off"
+                        />
+                    </label>
+                </form>
+                <template #actions>
+                    <button type="button" class="btn btn-text st" @click="pairOpen = false">Cancel</button>
+                    <button type="submit" form="pair" class="btn btn-filled st">Continue</button>
+                </template>
+            </M3Dialog>
+        </template>
+    </SettingsPage>
+</template>
+
+<style scoped>
+.strict {
+    gap: 4px;
+}
+.lead {
+    margin: 0;
+}
+.key-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 64px;
+    padding: 8px 8px 8px 14px;
+    border-radius: var(--row-radius);
+    background: var(--sch);
+    color: var(--on-sv);
+}
+.key-row .grow {
+    flex: 1;
+    min-width: 0;
+}
+.key-row .grow > :first-child {
+    color: var(--on-surface);
+}
+.actions {
+    display: flex;
+    align-items: center;
+    gap: 8px 12px;
+    flex-wrap: wrap;
+    padding-top: 12px;
+    border-top: 1px solid var(--sch);
+}
+.em-wrap {
+    padding-top: 8px;
+}
+.emergency {
+    padding: 14px 16px;
+    border-radius: 12px;
+}
+.left {
+    display: flex;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+}
+.form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.form p {
+    margin: 0;
+}
+</style>
+
+<!-- The kit's settings rows, as its own cards use them (a line between rows, none under the head) -->
+<style scoped src="@beedywool/kit/components/settingRows.css"></style>

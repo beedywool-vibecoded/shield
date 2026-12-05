@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Beacon's control permission (docs/shield-intent.md). Declared by both apps with the same
+         signature level: whichever is installed first defines it, and only apps signed with the same
+         key (Beacon and Shield) are granted it. -->
+    <permission
+        android:name="casa.mignon.shield.permission.CONTROL"
+        android:description="@string/shield_permission_description"
+        android:label="@string/shield_permission_label"
+        android:protectionLevel="signature" />
+
+    <uses-permission android:name="casa.mignon.shield.permission.CONTROL" />
+    <!-- Key tags: pairing and unlocking strict mode -->
+    <uses-permission android:name="android.permission.NFC" />
+    <!-- Settings → About: the GitHub releases check and the update's download -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Installing an update downloaded from the releases (Android asks each time) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Not required: without NFC, strict mode's key tags can't be used, the rest works -->
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+
+    <queries>
+        <!-- The launchers: listened to while a wait screen is on, so going Home counts as leaving -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <!-- The apps Shield watches: "Open <app>" on the wait screen starts them -->
+        <package android:name="com.instagram.android" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.zhiliaoapp.musically" />
+        <package android:name="com.ss.android.ugc.trill" />
+        <package android:name="com.facebook.katana" />
+        <package android:name="com.snapchat.android" />
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+            android:exported="true"
+            android:label="@string/title_activity_main"
+            android:launchMode="singleTask"
+            android:theme="@style/AppTheme.NoActionBarLaunch">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The wait screen before a chosen app opens: native, own task, not in recents -->
+        <activity
+            android:name=".FrictionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:taskAffinity="casa.mignon.shield.wait"
+            android:theme="@style/FrictionTheme" />
+
+        <!-- A key tag tapped with Shield closed turns strict mode off. Only tags carrying Shield's
+             own record start it. Transparent, no WebView. -->
+        <activity
+            android:name=".KeyActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/KeyTheme">
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data
+                    android:host="ext"
+                    android:pathPrefix="/casa.mignon.shield:k"
+                    android:scheme="vnd.android.nfc" />
+            </intent-filter>
+        </activity>
+
+        <!-- The blocking: event-driven, only the apps it needs (docs/detection.md, CLAUDE.md) -->
+        <service
+            android:name=".service.ShieldService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service" />
+        </service>
+
+        <!-- Uninstall protection in strict mode: a device admin with no policies -->
+        <receiver
+            android:name=".AdminReceiver"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Beacon's "Shield on / off" (docs/shield-intent.md): only same-key apps can send it -->
+        <receiver
+            android:name=".ControlReceiver"
+            android:exported="true"
+            android:permission="casa.mignon.shield.permission.CONTROL">
+            <intent-filter>
+                <action android:name="casa.mignon.shield.action.SET_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>

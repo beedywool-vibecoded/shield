@@ -1,0 +1,111 @@
+package casa.mignon.shield
+
+import android.content.Context
+import android.content.SharedPreferences
+import casa.mignon.shield.core.Config
+import casa.mignon.shield.core.Stats
+import casa.mignon.shield.core.Strict
+import org.json.JSONObject
+
+/**
+ * What Shield keeps, in its own SharedPreferences file "shield" (not Capacitor's storage): the web
+ * side never writes it directly, so strict mode's rules (PIN, stricter only, key tag) are enforced
+ * here, in ShieldPlugin, the receiver and the key activity. One copy per process, shared by the
+ * accessibility service and the UI; listeners hear every change (the service updates what it listens to).
+ */
+object State {
+    private const val FILE = "shield"
+    private const val CONFIG = "config"
+    private const val STRICT = "strict"
+    private const val PAUSED = "pausedUntil"
+    private const val STATS = "stats"
+    private const val THEME = "theme"
+
+    private var prefs: SharedPreferences? = null
+    private val listeners = mutableListOf<() -> Unit>()
+
+    lateinit var config: Config
+        private set
+    private lateinit var strictRaw: Strict
+    var pausedUntil = 0L
+        private set
+    lateinit var stats: Stats
+        private set
+
+    /** Until when the PIN typed in the UI lets settings change (memory only: gone when Shield closes) */
+    @Volatile var pinSessionUntil = 0L
+
+    @Synchronized
+    fun init(c: Context) {
+        if (prefs != null) return
+        val p = c.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        prefs = p
+        config = Config.parse(p.getString(CONFIG, null))
+        strictRaw = Strict.parse(p.getString(STRICT, null))
+        pausedUntil = p.getLong(PAUSED, 0)
+        stats = Stats.parse(p.getString(STATS, null))
+    }
+
+    /** Strict mode now: a due emergency unlock turns it off (and is saved) the first time it is read. */
+    val strict: Strict
+        @Synchronized get() {
+            val s = strictRaw.settle(System.currentTimeMillis())
+            if (s != strictRaw) { strictRaw = s; save(STRICT, s.toJson().toString()); notifyLater() }
+            return s
+        }
+
+    private var notifying = false
+    private fun notifyLater() {
+        // Called from inside a getter: tell the listeners after it returned
+        if (notifying) return
+        notifying = true
+        android.os.Handler(android.os.Looper.getMainLooper()).post { notifying = false; tell() }
+    }
+
+    @Synchronized
+    fun setConfig(c: Config) {
+        config = c
+        save(CONFIG, c.toJson().toString())
+        tell()
+    }
+
+    @Synchronized
+    fun setStrict(s: Strict) {
+        strictRaw = s
+        save(STRICT, s.toJson().toString())
+        tell()
+    }
+
+    @Synchronized
+    fun setPaused(until: Long) {
+        pausedUntil = until
+        prefs?.edit()?.putLong(PAUSED, until)?.apply()
+        tell()
+    }
+
+    /** Writes the counters if they changed (the service calls it now and then, never per event). */
+    fun flushStats() {
+        val s = stats
+        if (!s.dirty) return
+        s.prune()
+        save(STATS, s.toJson().toString())
+        s.clean()
+    }
+
+    var theme: JSONObject?
+        get() = prefs?.getString(THEME, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        set(v) { save(THEME, v?.toString()) }
+
+    private fun save(key: String, value: String?) {
+        prefs?.edit()?.putString(key, value)?.apply()
+    }
+
+    fun listen(fn: () -> Unit) { synchronized(listeners) { listeners += fn } }
+    fun unlisten(fn: () -> Unit) { synchronized(listeners) { listeners -= fn } }
+    private fun tell() {
+        val copy = synchronized(listeners) { listeners.toList() }
+        val main = android.os.Looper.getMainLooper()
+        if (android.os.Looper.myLooper() == main) copy.forEach { it() }
+        else android.os.Handler(main).post { copy.forEach { it() } }
+    }
+}
