@@ -26,6 +26,8 @@ class KeyActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Edge to edge, so the fallback screen (accessibility off) can reach under the status bar
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         handle(intent)
     }
 
@@ -66,6 +68,9 @@ class KeyActivity : Activity() {
     private fun say(title: String, line: String, look: BlockOverlay.Look) {
         // Already on screen: it plays to its end, never restarts
         if (screen?.showing == true) return
+        // Accessibility on (always, once Shield is set up): the service's overlay, over the status bar
+        // too; this activity has nothing left to do
+        if (casa.mignon.shield.service.ShieldService.instance?.say(title, line, look) == true) return done()
         val s = screen ?: BlockOverlay(this, WindowManager.LayoutParams.TYPE_APPLICATION).also { screen = it }
         // After the window is attached: an application window needs the activity's token
         window.decorView.post { s.show(title, line, look) { done() } }

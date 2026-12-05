@@ -236,6 +236,17 @@ class ShieldService : AccessibilityService() {
         return true
     }
 
+    /**
+     * A key tag's screen (strict mode on or off) from the service's overlay: an accessibility overlay
+     * covers the status bar, where an activity's application window left a black band above it.
+     * Already showing: it plays to its end, never restarts.
+     */
+    fun say(title: String, line: String, look: BlockOverlay.Look): Boolean {
+        val o = overlay ?: return false
+        if (!o.showing) o.show(title, line, look)
+        return true
+    }
+
     companion object {
         /** The running service, for the wait screen's pass and the block screen's preview (same process) */
         @Volatile var instance: ShieldService? = null
