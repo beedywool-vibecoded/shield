@@ -189,20 +189,22 @@ const beforeClose = async () =>
                 <input v-model="name" type="text" :maxlength="MAX_NAME" autocomplete="off" placeholder="Work, Sleep…" />
             </label>
 
-            <div class="icons" role="radiogroup" aria-label="Icon">
-                <button
-                    v-for="i in MODE_ICONS"
-                    :key="i"
-                    type="button"
-                    role="radio"
-                    class="icon-choice st"
-                    :class="{ on: icon === i }"
-                    :aria-checked="icon === i"
-                    :aria-label="ICON_NAMES[i]"
-                    @click="icon = i"
-                >
-                    <Icon :name="i" :filled="icon === i" />
-                </button>
+            <div class="icons-wrap">
+                <div class="icons" role="radiogroup" aria-label="Icon">
+                    <button
+                        v-for="i in MODE_ICONS"
+                        :key="i"
+                        type="button"
+                        role="radio"
+                        class="icon-choice st"
+                        :class="{ on: icon === i }"
+                        :aria-checked="icon === i"
+                        :aria-label="ICON_NAMES[i]"
+                        @click="icon = i"
+                    >
+                        <Icon :name="i" :filled="icon === i" />
+                    </button>
+                </div>
             </div>
 
             <div class="sec-label">
@@ -300,11 +302,21 @@ const beforeClose = async () =>
 .form .sec-label {
     margin: 0;
 }
-/* The icons a mode may take: round choices, the chosen one filled in the secondary container */
+/* The icons a mode may take: round choices, the chosen one filled in the secondary container. Eight
+   of them, always full rows (no lone icon): one row of 8 when it fits, else two rows of 4 */
+.icons-wrap {
+    container-type: inline-size;
+}
 .icons {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+    display: grid;
+    grid-template-columns: repeat(4, 48px);
+    justify-content: space-between;
+    row-gap: 8px;
+}
+@container (min-width: 440px) {
+    .icons {
+        grid-template-columns: repeat(8, 48px);
+    }
 }
 .icon-choice {
     width: 48px;
