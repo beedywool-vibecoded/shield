@@ -69,11 +69,13 @@
             android:theme="@style/FrictionTheme" />
 
         <!-- A key tag tapped with Shield closed turns strict mode off. Only tags carrying Shield's
-             own record start it. Transparent, no WebView. -->
+             own record start it. Transparent, no WebView. Guarded by DISPATCH_NFC_MESSAGE: Android 17
+             only dispatches tags to activities that hold it (and no other app can start it). -->
         <activity
             android:name=".KeyActivity"
             android:excludeFromRecents="true"
             android:exported="true"
+            android:permission="android.permission.DISPATCH_NFC_MESSAGE"
             android:launchMode="singleTask"
             android:noHistory="true"
             android:taskAffinity=""

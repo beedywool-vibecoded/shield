@@ -124,6 +124,11 @@ Battery comes first: Shield runs all day on the owner's phone.
   `~/.gradle/gradle.properties` and the repo's Actions secrets.
 - Sign Shield with another key than Beacon's: the control permission stops working, and Android
   refuses the update over an installed copy.
+- Leave an activity with an NFC filter (`NDEF_DISCOVERED`, `TECH_DISCOVERED`, `TAG_DISCOVERED`)
+  without `android:permission="android.permission.DISPATCH_NFC_MESSAGE"`: Android 17 refuses to
+  dispatch the tag to it ("does not have DISPATCH_NFC_MESSAGE permission"), so `KeyActivity` would
+  never open with Shield closed. Testing it with `am start` needs a debug-only path, never a release
+  change that drops the guard.
 - Store or log a key tag's secret, or compare key hashes with an early exit.
 - Let strict mode be loosened by another path (backup import, Beacon, a web call): every write goes
   through the same native checks.
