@@ -64,6 +64,11 @@ class ShieldPlugin : Plugin() {
         }
         val keys = JSArray()
         s.keys.forEach { k -> keys.put(JSObject().put("uid", k.uid).put("name", k.name).put("added", k.added)) }
+        // The names of the apps modes list (labels only, no icons: cheap)
+        val names = JSObject()
+        State.config.modes.flatMap { it.apps }.toSet().forEach { pkg -> labelOf(pkg)?.let { names.put(pkg, it) } }
+        val modeBlocks = JSObject()
+        State.stats.modeBlocks(day).forEach { (id, n) -> modeBlocks.put(id, n) }
         val a = adapter
         return JSObject()
             .put("config", JSObject(State.config.toJson().toString()))
@@ -81,7 +86,14 @@ class ShieldPlugin : Plugin() {
             .put("admin", adminActive())
             .put("nfc", JSObject().put("supported", a != null).put("enabled", a?.isEnabled == true))
             .put("today", today)
+            .put("appNames", names)
+            .put("modeBlocks", modeBlocks)
     }
+
+    private fun labelOf(pkg: String): String? = runCatching {
+        val pm = context.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+    }.getOrNull()
 
     @PluginMethod
     fun status(call: PluginCall) = call.resolve(status())
@@ -135,6 +147,50 @@ class ShieldPlugin : Plugin() {
     fun resume(call: PluginCall) {
         State.setPaused(0)
         call.resolve(status())
+    }
+
+    // ---- The apps a mode may block (only while the picker is open) ----
+
+    /**
+     * The phone's launchable apps, without those Shield never blocks: `{ apps: [{ pkg, label, icon }] }`,
+     * the icon a 96 px PNG data URL. On a worker thread; nothing kept afterwards.
+     */
+    @PluginMethod
+    fun apps(call: PluginCall) {
+        Thread {
+            try {
+                val pm = context.packageManager
+                val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                val never = pm.queryIntentActivities(home, 0).map { it.activityInfo.packageName }.toMutableSet()
+                runCatching { context.getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage }.getOrNull()?.let { never += it }
+                val seen = mutableSetOf<String>()
+                val out = mutableListOf<Pair<String, JSObject>>()
+                for (ri in pm.queryIntentActivities(launcher, 0)) {
+                    val pkg = ri.activityInfo.packageName
+                    if (!seen.add(pkg) || casa.mignon.shield.core.Modes.neverBlocked(pkg, never)) continue
+                    val label = ri.loadLabel(pm).toString().ifBlank { pkg }
+                    out += label to JSObject().put("pkg", pkg).put("label", label).put("icon", iconUrl(ri.loadIcon(pm)))
+                }
+                val list = JSArray()
+                out.sortedBy { it.first.lowercase() }.forEach { list.put(it.second) }
+                call.resolve(JSObject().put("apps", list))
+            } catch (e: Exception) {
+                call.reject("The apps could not be read.", "io")
+            }
+        }.start()
+    }
+
+    private fun iconUrl(d: android.graphics.drawable.Drawable?): String {
+        d ?: return ""
+        val size = 96
+        val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        d.setBounds(0, 0, size, size)
+        d.draw(canvas)
+        val bytes = java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        bmp.recycle()
+        return "data:image/png;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
     }
 
     // ---- PIN and strict mode ----

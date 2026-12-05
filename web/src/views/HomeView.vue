@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Home: is Shield on, a 5-minute pause, and what it blocks in each app. Strict mode greys out what
+// Home: is Shield on, a 5-minute pause, the modes (whole apps blocked), and what it blocks in each app. Strict mode greys out what
 // would loosen it (design.md §12: forbidden options disabled, not hidden).
 import { computed } from 'vue';
 import Icon from '@beedywool/kit/components/Icon.vue';
@@ -11,6 +11,7 @@ import { PLATFORMS, type Platform } from '@/lib/config';
 import { Shield } from '@/lib/shield';
 import { change, guarded, state } from '@/lib/state';
 import { minutesText } from '@/lib/stats';
+import ModesCard from '@/components/ModesCard.vue';
 
 const s = computed(() => state.status!);
 const strict = computed(() => s.value.strict.on);
@@ -134,6 +135,7 @@ const resume = () => guarded(() => Shield.resume(), 'Blocking again.');
                         </button>
                     </div>
                 </section>
+                <ModesCard />
             </div>
             <div class="col">
                 <section class="card stack">

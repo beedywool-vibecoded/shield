@@ -3,7 +3,8 @@
 Shield is an Android app that blocks short-video feeds: Instagram Reels, YouTube Shorts, TikTok's
 feeds, Facebook Reels and Snapchat Spotlight. The rest of each app stays open. Per-app switches,
 a daily allowance per app, a schedule, a 5-minute pause, an optional wait screen before chosen apps
-open, daily stats, and a **strict mode** that only an NFC key tag turns off. **Phone only**: no
+open, daily stats, **modes** that block whole apps from opening (by hand, on a schedule or from a
+Beacon tag), and a **strict mode** that only an NFC key tag turns off. **Phone only**: no
 server, no sign-in, everything stays on the phone.
 
 It is a **Capacitor** app built like its sibling **Beacon** (`../beacon`): the UI is the owner's app
@@ -20,20 +21,20 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
 | Path                                                  | What                                                                                                                                                        |
 | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `web/src/app.ts`, `main.ts`, `icons.ts`, `styles.css` | Name, mark, sections, theme; the kit's install (`pwa: false`, no sign-in, `updates` from GitHub releases)                                                   |
-| `web/src/views/`                                      | Shield (home), Limits, Stats, Settings (the kit's `SettingsPage`, no-auth: General, then Strict, Access, Backup tabs)                                       |
-| `web/src/components/`                                 | PIN dialogs, the "hold your key tag" dialog                                                                                                                 |
+| `web/src/views/`                                      | Shield (home, with the Modes card), Limits, Stats, Settings (the kit's `SettingsPage`, no-auth: General, then Strict, Access, Backup tabs)                  |
+| `web/src/components/`                                 | PIN dialogs, the "hold your key tag" dialog, `ModesCard` (Home) and `ModeDialog` (a mode's editor: name, icon, apps, schedule)                              |
 | `web/src/lib/config.ts`                               | The settings' shape (a contract with `core/Config.kt`) and "only stricter" (mirrors `core/Policy.kt`)                                                       |
 | `web/src/lib/shield.ts`, `shieldFake.ts`              | The bridge's interface (`registerPlugin('Shield')`); the browser's stand-in (dev, screenshots, `window.shieldFake`)                                         |
 | `web/src/lib/state.ts`, `keyScan.ts`, `themeSync.ts`  | The status from native, PIN prompts around changes; key tag scans; the theme's colors sent to native                                                        |
 | `web/src/lib/stats.ts`, `backup.ts`                   | Stats sums; the backup file (Settings → Backup)                                                                                                             |
 | `android/app/src/main/assets/rules.json`              | **Every detection rule** (view ids, words, thresholds), versioned                                                                                           |
 | `…/shield/detect/`                                    | Pure Kotlin: `Node` (abstract tree), one detector per app, `SingleAllow`, the strict-mode `Guard`, `Rules`                                                  |
-| `…/shield/core/`                                      | Pure Kotlin: `Engine` (events → effects), `Config`, `Policy`, `Stats`, `Strict` (PIN, keys, emergency)                                                      |
+| `…/shield/core/`                                      | Pure Kotlin: `Engine` (events → effects), `Config`, `Policy`, `Modes` (on now, blocking, listened apps, strict, Beacon), `Stats`, `Strict`                  |
 | `…/shield/service/`                                   | `ShieldService` (accessibility service), `AndroidNode`, `BlockOverlay` (the full-screen block screen)                                                       |
 | `…/shield/ui/`                                        | The kit for native views: `KitShapes` (shapes.ts's polar shapes and their morph), `KitMotion` (motion.ts's springs), `KitFont`, `MorphShapeView`            |
 | `…/shield/`                                           | `ShieldPlugin` (bridge), `State` (SharedPreferences), `FrictionActivity` (wait screen), `KeyActivity`, `ControlReceiver` (Beacon), `AdminReceiver`, `Theme` |
 | `…/shield/nfc/`                                       | `Ndef` (Beacon's encoder, own package), `KeyRecord`, `KeyTagOps` (pair / read a key tag)                                                                    |
-| `android/app/src/test/`                               | JVM tests: fixture trees per app, engine (limits, schedule, pause, wait screen), strict mode, keys, PIN                                                     |
+| `android/app/src/test/`                               | JVM tests: fixture trees per app, engine (limits, schedule, pause, wait screen), modes, strict mode, keys, PIN                                              |
 | `android/app/build.gradle`                            | Version from `web/package.json`, release signing from `BEACONSHIELD_*` properties, R8 + resource shrink                                                     |
 | `tools/build-app-icons.mjs`, `screenshots.mjs`        | Favicon and adaptive icon (shape at 55 %); screenshots with the fake bridge                                                                                 |
 | `tools/spacing.mjs`, `build-native-font.mjs`          | Every screenshot measured against design.md's spacing; the kit's font as TrueType for the native screens (`assets/fonts`)                                   |
@@ -98,9 +99,26 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
 - **Videos you open** (`AppRule.all`, Instagram, TikTok, Facebook: `Platform.opens`): false (default)
   lets one video opened on purpose play (the detectors' `Verdict.allowed`, with the act to leave it);
   true makes the engine leave it like the feed. Turning it on tightens, off loosens (strict mode).
+- **Modes** (`Config.modes`, `core/Modes`): whole apps, by package name, blocked from opening. A
+  mode is on by its switch (`Mode.on`, also Beacon's MODE), or during its schedule (a `Schedule`
+  with `always` false, overnight allowed), and only while Shield is on and not paused; several may be
+  on, an app is blocked when any active mode lists it. Decided in `Engine.note()` on the package
+  and the event's time alone (no tree, no alarm): every window-state event of a blocked app gives
+  `Effect.BlockApp`, the service goes Home and shows the block screen ("<App> is blocked", the
+  mode's name as the line); its other events are dropped, no pass, no wait screen. Never blocked:
+  `Modes.NEVER` (Shield, Beacon, Settings, system UI, phone and emergency, installers, permission
+  screens) plus the launchers and the default dialer at runtime (`Engine.excluded`); `Config.parse`
+  drops `NEVER` apps and the picker leaves all of them out. Strict mode (`Modes.loosens`, mirrored
+  by `modesLoosen` in config.ts): no switching a mode off, no app leaving, no deleting, no shorter or
+  removed schedule; a schedule ending by itself is fine. The editor's app list (`Shield.apps()`:
+  launcher apps, labels, 96 px PNG icons as data URLs, on a worker thread) is read when the editor
+  opens and dropped when it closes; `Status.appNames` carries only the labels of the modes' apps.
+  Blocks per mode and day are in the stats (`"modes"` under each day), shown on the mode's row.
 - **Beacon**: `ControlReceiver` (`SET_ENABLED`, signature permission `casa.mignon.shield.permission.CONTROL`,
-  same key as Beacon; `PAUSE` with `EXTRA_MINUTES` 1 to 240, see `docs/shield-intent.md`). "Turn on"
-  always works; "turn off" and "pause" are refused in strict mode (a toast says so). A pause is the
+  same key as Beacon; `PAUSE` with `EXTRA_MINUTES` 1 to 240; `MODE` with a mode's id or name and
+  on / off / toggle; `LIST_MODES`, an ordered broadcast answered with the modes as JSON in the
+  result data; see `docs/shield-intent.md`). "Turn on" (Shield or a mode) always works; "turn off"
+  and "pause" are refused in strict mode (a toast says so). A pause is the
   app's own (`State.pausedUntil`, the Home countdown), decided by `core/RemotePause`; ignored when
   Shield is off; turning on or off clears it.
 - **Updates**: the kit's About card checks the latest GitHub release (`githubReleaseUpdater`); the APK
@@ -112,8 +130,9 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
 Battery comes first: Shield runs all day on the owner's phone.
 
 - **Listen to as little as possible.** `packageNames` is set at runtime to the apps switched on
-  (plus apps with a wait screen; plus launchers only while a wait screen is on; plus Settings and the
-  installers only while strict mode is on). Nothing on: a dummy package, so no event arrives at all.
+  (plus apps with a wait screen; plus the apps of modes that are on or have a schedule, minus those
+  never blocked; plus launchers only while a wait screen is on; plus Settings and the installers only
+  while strict mode is on). Nothing on: a dummy package, so no event arrives at all.
 - **Only three event types** (window state, window content, view scrolled), `notificationTimeout`
   120 ms. No key events, no clicks, no windows-changed events.
 - **Event-driven, never polling.** No loop, no timer while an app is open. One pending `Handler`
@@ -123,11 +142,11 @@ Battery comes first: Shield runs all day on the owner's phone.
   `findAccessibilityNodeInfosByViewId` (no walk, no fallback walk). TikTok, Facebook and the strict
   guard walk once per check with a node budget and a depth cap. Every node is released at the end of
   the check (`NodeScope`).
-- **Minutes from event times**, a gap capped at 30 s. Schedules and the emergency timer are checked
-  when something happens, never by an alarm.
+- **Minutes from event times**, a gap capped at 30 s. Schedules (modes' too) and the emergency timer
+  are checked when something happens, never by an alarm. A mode decides on the package alone.
 - **No foreground service, no wakelock, no WorkManager or JobScheduler, no alarms, no boot receiver,
   no usage access.** Android keeps an enabled accessibility service alive. Receivers: Beacon's
-  control broadcast and the device admin only.
+  control broadcast (its mode list too: no content provider) and the device admin only.
 - **The WebView never runs in the background.** The block screen and the wait screen are native views;
   `FrictionActivity` and `KeyActivity` never load the WebView. NFC reader mode runs only while the app
   waits for a tag in front.
@@ -185,7 +204,7 @@ When an app changes its screens: reproduce with a fixture in `android/app/src/te
 
 Rows that belong together are one `.linked` list (20 px outer corners, 6 px between, 2 px apart):
 the per-app switches, the daily times (the kit's `SectionList`), the wait-screen apps, the stats per
-app, the key tags, the videos you open. Rows that aren't a `SwitchRow` use `.list-row` (`styles.css`,
+app, the key tags, the videos you open, the modes, a mode's apps. Rows that aren't a `SwitchRow` use `.list-row` (`styles.css`,
 the same anatomy). Never separate rounded cards stacked with gaps. `tools/screenshots.mjs` logs every
 visible linked list's corners and gaps, and `tools/spacing.mjs` measures every shot (paddings, gaps,
 rows, heads, stretched cards) against design.md: keep it at 0 off. `docs/audit-0.1.0.md` and

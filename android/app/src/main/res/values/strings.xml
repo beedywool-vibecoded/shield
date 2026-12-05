@@ -4,9 +4,9 @@
     <string name="title_activity_main">Shield</string>
     <string name="package_name">casa.mignon.shield</string>
     <string name="custom_url_scheme">casa.mignon.shield</string>
-    <string name="service_description">Leaves Reels, Shorts, TikTok and Spotlight when they open. The rest of each app stays usable. Shield reads the screen of these apps only, and keeps nothing.</string>
+    <string name="service_description">Leaves Reels, Shorts, TikTok and Spotlight when they open, and closes the apps your modes block. Shield reads the screen of these apps only, and keeps nothing.</string>
     <string name="shield_permission_label">Control Shield</string>
-    <string name="shield_permission_description">Turn Shield on, off, or pause it.</string>
+    <string name="shield_permission_description">Turn Shield and its modes on or off, or pause it.</string>
     <string name="shield_on">Shield is on.</string>
     <string name="shield_off">Shield is off.</string>
     <string name="strict_refuses_off">Strict mode is on: Shield stays on.</string>
@@ -18,6 +18,10 @@
     <string name="key_unknown">This tag isn\'t one of your keys.</string>
     <string name="admin_explanation">While strict mode is on, Shield can\'t be uninstalled.</string>
     <string name="admin_disable_warning">Shield can be uninstalled after this.</string>
+    <string name="mode_on">%1$s is on.</string>
+    <string name="mode_off">%1$s is off.</string>
+    <string name="strict_mode_stays">Strict mode is on: %1$s stays on.</string>
+    <string name="mode_unknown">Shield has no mode called %1$s.</string>
     <string name="friction_in">Breathe in</string>
     <string name="friction_out">Breathe out</string>
     <string name="friction_left">%1$s opens in %2$d s</string>

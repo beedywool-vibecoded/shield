@@ -44,12 +44,39 @@ export interface Schedule {
     days: number[];
 }
 
+/** Hours of a mode: like Schedule, never "always" */
+export interface ModeSchedule {
+    from: number;
+    to: number;
+    days: number[];
+}
+
+/** Whole apps blocked from opening while the mode is on (Mode in Config.kt) */
+export interface Mode {
+    id: string;
+    name: string;
+    icon: ModeIcon;
+    /** Package names */
+    apps: string[];
+    /** On by hand (or by a Beacon tag) */
+    on: boolean;
+    /** On during these hours too; null: no schedule */
+    schedule: ModeSchedule | null;
+}
+
 export interface Config {
     enabled: boolean;
     apps: Record<PlatformKey, AppRule>;
     schedule: Schedule;
     friction: { apps: PlatformKey[]; seconds: number };
+    modes: Mode[];
 }
+
+/** The icons a mode may take (Config.MODE_ICONS in Kotlin; names in icons.ts) */
+export const MODE_ICONS = ['focus', 'work', 'sleep', 'school', 'book', 'sport', 'family', 'drive'] as const;
+export type ModeIcon = (typeof MODE_ICONS)[number];
+export const MAX_MODES = 20;
+export const MAX_NAME = 30;
 
 export const MAX_MINUTES = 240;
 export const ALLOWANCE_PRESETS = [0, 5, 15, 30, 60];
@@ -65,7 +92,37 @@ export function defaultConfig(): Config {
         >,
         schedule: { always: true, from: 9 * 60, to: 18 * 60, days: [1, 2, 3, 4, 5, 6, 7] },
         friction: { apps: [], seconds: 10 },
+        modes: [],
     };
+}
+
+const asSchedule = (s: ModeSchedule): Schedule => ({ always: false, ...s });
+
+/** Is the mode on at minute `m` of the week? Only while Shield is on and not paused (Modes.active). */
+export function modeActive(c: Config, mode: Mode, now: number, m: number, pausedUntil: number): boolean {
+    if (!c.enabled || now < pausedUntil) return false;
+    return mode.on || (mode.schedule !== null && covers(asSchedule(mode.schedule), m));
+}
+
+/** Minute of the week (0 = Monday 00:00) of a time, in the phone's zone */
+export function minuteOfWeek(t: number): number {
+    const d = new Date(t);
+    return ((d.getDay() + 6) % 7) * 1440 + d.getHours() * 60 + d.getMinutes();
+}
+
+/** Strict mode for modes: only tighter (Modes.loosens). */
+export function modesLoosen(cur: Config, next: Config): string | null {
+    for (const a of cur.modes) {
+        const b = next.modes.find((x) => x.id === a.id);
+        if (!b) return `Strict mode is on: ${a.name} can't be deleted.`;
+        if (a.on && !b.on) return `Strict mode is on: ${a.name} stays on.`;
+        if (!a.apps.every((p) => b.apps.includes(p))) return `Strict mode is on: apps can't leave ${a.name}.`;
+        if (!a.schedule) continue;
+        if (!b.schedule) return `Strict mode is on: ${a.name}'s schedule stays.`;
+        if (!scheduleWithin(asSchedule(a.schedule), asSchedule(b.schedule)))
+            return `Strict mode is on: ${a.name}'s schedule can only get longer.`;
+    }
+    return null;
 }
 
 export const cloneConfig = (c: Config): Config => JSON.parse(JSON.stringify(c)) as Config;
@@ -104,7 +161,7 @@ export function loosens(cur: Config, next: Config): string | null {
         return 'Strict mode is on: the wait screen stays on.';
     if (cur.friction.apps.length && next.friction.seconds < cur.friction.seconds)
         return 'Strict mode is on: the wait can only get longer.';
-    return null;
+    return modesLoosen(cur, next);
 }
 
 /** "09:30" ↔ 570 */
@@ -128,9 +185,16 @@ export function daysLabel(days: number[]): string {
     return d.map((n) => DAY_NAMES[n - 1]).join(', ');
 }
 
-export function scheduleLabel(s: Schedule): string {
-    if (s.always) return 'Always';
+export function scheduleLabel(s: Schedule | ModeSchedule): string {
+    if ('always' in s && s.always) return 'Always';
     return `${toClock(s.from)} to ${toClock(s.to)}, ${daysLabel(s.days).toLowerCase()}`;
+}
+
+/** A new mode's id: short and random (kept by Beacon's tags) */
+export function newModeId(): string {
+    const b = new Uint8Array(6);
+    crypto.getRandomValues(b);
+    return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 }
 
 /** "No time", "15 min a day", "1 h a day" */

@@ -41,7 +41,7 @@ object Policy {
         if (!scheduleWithin(cur.schedule, next.schedule)) return "Strict mode is on: the schedule can only get longer."
         if (!next.friction.apps.containsAll(cur.friction.apps)) return "Strict mode is on: the wait screen stays on."
         if (cur.friction.apps.isNotEmpty() && next.friction.seconds < cur.friction.seconds) return "Strict mode is on: the wait can only get longer."
-        return null
+        return Modes.loosens(cur, next)
     }
 
     /** Every minute of the week `a` blocks, `b` blocks too. */

@@ -44,12 +44,28 @@ data class Friction(
     val seconds: Int = 10,
 )
 
+/**
+ * A mode: whole apps (package names) blocked from opening while it is on. On by hand or by a Beacon
+ * tag (`on`), or during its `schedule` (null: none; `always` is false there). Only while Shield is on
+ * and not paused ([Modes.active]).
+ */
+data class Mode(
+    val id: String,
+    val name: String,
+    /** One of [Config.MODE_ICONS] (a web icon name) */
+    val icon: String = Config.MODE_ICONS.first(),
+    val apps: Set<String> = emptySet(),
+    val on: Boolean = false,
+    val schedule: Schedule? = null,
+)
+
 data class Config(
     /** The main switch */
     val enabled: Boolean = true,
     val apps: Map<Platform, AppRule> = Platform.entries.associateWith { AppRule() },
     val schedule: Schedule = Schedule(),
     val friction: Friction = Friction(),
+    val modes: List<Mode> = emptyList(),
 ) {
     fun rule(p: Platform): AppRule = apps[p] ?: AppRule(on = false)
 
@@ -64,17 +80,62 @@ data class Config(
             .put("to", schedule.to)
             .put("days", JSONArray(schedule.days.sorted())))
         .put("friction", JSONObject().put("apps", JSONArray(friction.apps.sorted())).put("seconds", friction.seconds))
+        .put("modes", JSONArray().also { a ->
+            modes.forEach { m ->
+                a.put(JSONObject()
+                    .put("id", m.id)
+                    .put("name", m.name)
+                    .put("icon", m.icon)
+                    .put("apps", JSONArray(m.apps.sorted()))
+                    .put("on", m.on)
+                    .put("schedule", m.schedule?.let { JSONObject().put("from", it.from).put("to", it.to).put("days", JSONArray(it.days.sorted())) } ?: JSONObject.NULL))
+            }
+        })
 
     companion object {
         val FRICTION_SECONDS = listOf(5, 10, 20, 30)
         const val MAX_MINUTES = 240
+        /** The icons a mode may take (web/src/lib/config.ts MODE_ICONS, names in web/src/icons.ts) */
+        val MODE_ICONS = listOf("focus", "work", "sleep", "school", "book", "sport", "family", "drive")
+        const val MAX_MODES = 20
+        const val MAX_MODE_APPS = 300
+        const val MAX_NAME = 30
+        private val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
+
+        private fun days(a: JSONArray?): Set<Int> =
+            a?.let { (0 until it.length()).map { i -> it.optInt(i) }.filter { d -> d in 1..7 }.toSet() } ?: (1..7).toSet()
+
+        /** One mode from JSON, or null when it has no id or name. Apps Shield never blocks are dropped. */
+        fun parseMode(o: JSONObject): Mode? {
+            val id = o.optString("id").trim().take(40)
+            val name = o.optString("name").trim().take(MAX_NAME)
+            if (id.isEmpty() || name.isEmpty()) return null
+            val a = o.optJSONArray("apps")
+            val apps = (0 until (a?.length() ?: 0)).map { a!!.optString(it).trim() }
+                .filter { PACKAGE.matches(it) && !Modes.neverBlocked(it) }.take(MAX_MODE_APPS).toSet()
+            val s = o.optJSONObject("schedule")
+            return Mode(
+                id = id,
+                name = name,
+                icon = o.optString("icon").takeIf { it in MODE_ICONS } ?: MODE_ICONS.first(),
+                apps = apps,
+                on = o.optBoolean("on", false),
+                schedule = s?.let {
+                    Schedule(always = false, from = it.optInt("from", 9 * 60).coerceIn(0, 1439), to = it.optInt("to", 18 * 60).coerceIn(0, 1439), days = days(it.optJSONArray("days")))
+                },
+            )
+        }
 
         /** Reads what the web side (or a backup) sent; unknown or broken values fall back to safe ones. */
         fun parse(o: JSONObject): Config {
             val apps = o.optJSONObject("apps") ?: JSONObject()
             val s = o.optJSONObject("schedule") ?: JSONObject()
             val f = o.optJSONObject("friction") ?: JSONObject()
-            val days = s.optJSONArray("days")?.let { a -> (0 until a.length()).map { a.optInt(it) }.filter { it in 1..7 }.toSet() } ?: (1..7).toSet()
+            val days = days(s.optJSONArray("days"))
+            // Configs from before modes have none
+            val ma = o.optJSONArray("modes") ?: JSONArray()
+            val modes = (0 until ma.length()).mapNotNull { ma.optJSONObject(it)?.let(::parseMode) }
+                .distinctBy { it.id }.take(MAX_MODES)
             val fa = f.optJSONArray("apps")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { Platform.of(it) != null }.toSet() } ?: emptySet()
             return Config(
                 enabled = o.optBoolean("enabled", true),
@@ -89,6 +150,7 @@ data class Config(
                     days = days,
                 ),
                 friction = Friction(fa, f.optInt("seconds", 10).let { sec -> FRICTION_SECONDS.firstOrNull { it >= sec } ?: 30 }),
+                modes = modes,
             )
         }
 

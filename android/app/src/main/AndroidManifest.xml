@@ -27,6 +27,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
+        <!-- The apps a mode may block: the picker lists the phone's apps (only while it is open) -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <!-- The apps Shield watches: "Open <app>" on the wait screen starts them -->
         <package android:name="com.instagram.android" />
         <package android:name="com.google.android.youtube" />
@@ -117,7 +122,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Beacon's "Shield on / off" (docs/shield-intent.md): only same-key apps can send it -->
+        <!-- Beacon's "Shield on / off / pause / mode" and its mode list (docs/shield-intent.md): only same-key apps can send it -->
         <receiver
             android:name=".ControlReceiver"
             android:exported="true"
@@ -125,6 +130,8 @@
             <intent-filter>
                 <action android:name="casa.mignon.shield.action.SET_ENABLED" />
                 <action android:name="casa.mignon.shield.action.PAUSE" />
+                <action android:name="casa.mignon.shield.action.MODE" />
+                <action android:name="casa.mignon.shield.action.LIST_MODES" />
             </intent-filter>
         </receiver>
 

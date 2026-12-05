@@ -7,6 +7,10 @@ import android.os.SystemClock
 import android.provider.Settings
 import casa.mignon.shield.core.KeyToggle
 import casa.mignon.shield.core.Keys
+import casa.mignon.shield.core.Modes
+import casa.mignon.shield.core.ZoneClock
+import org.json.JSONArray
+import org.json.JSONObject
 import casa.mignon.shield.core.RemotePause
 import casa.mignon.shield.service.ShieldService
 
@@ -42,6 +46,41 @@ object Control {
             RemotePause.Result.Strict -> c.getString(R.string.strict_no_pause)
             RemotePause.Result.Off, RemotePause.Result.Invalid -> null
         }
+    }
+
+    /**
+     * Beacon's MODE: turns a mode on, off or flips it ([Modes.switch]). "On" always works; "off" is
+     * refused in strict mode. Returns what to tell the person, or null when the broadcast is broken.
+     */
+    fun mode(c: Context, ref: String?, state: String?): String? {
+        State.init(c)
+        return when (val r = Modes.switch(State.config, State.strict.on, ref, state)) {
+            is Modes.Switch.Done -> {
+                if (r.config != State.config) State.setConfig(r.config)
+                c.getString(if (r.on) R.string.mode_on else R.string.mode_off, r.mode.name)
+            }
+            is Modes.Switch.Strict -> c.getString(R.string.strict_mode_stays, r.mode.name)
+            Modes.Switch.Unknown -> c.getString(R.string.mode_unknown, ref.orEmpty().trim().take(30))
+            Modes.Switch.Invalid -> null
+        }
+    }
+
+    /** Beacon's LIST_MODES answer: every mode, for its picker (docs/shield-intent.md) */
+    fun modesJson(c: Context): String {
+        State.init(c)
+        val cfg = State.config
+        val clock = ZoneClock()
+        val now = System.currentTimeMillis()
+        val a = JSONArray()
+        for (m in cfg.modes) {
+            a.put(JSONObject()
+                .put("id", m.id)
+                .put("name", m.name)
+                .put("icon", m.icon)
+                .put("on", m.on)
+                .put("active", Modes.active(cfg, m, now, clock.minuteOfWeek(now), State.pausedUntil)))
+        }
+        return a.toString()
     }
 
     /** A tag with this UID and secret turns strict mode off when it is a paired key. */

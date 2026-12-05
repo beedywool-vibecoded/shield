@@ -26,6 +26,18 @@ export const ICONS = {
     emergency: 'lock_clock',
     backup: 'backup',
     restore: 'settings_backup_restore',
+    // Modes: the card, the app list's boxes, and the icons a mode may take (MODE_ICONS in config.ts)
+    modes: 'do_not_disturb_on',
+    checked: 'check_box',
+    unchecked: 'check_box_outline_blank',
+    focus: 'center_focus_strong',
+    work: 'work',
+    sleep: 'bedtime',
+    school: 'school',
+    book: 'menu_book',
+    sport: 'fitness_center',
+    family: 'family_restroom',
+    drive: 'directions_car',
 } as const satisfies IconMap;
 
 declare module '@beedywool/kit/lib/icons' {

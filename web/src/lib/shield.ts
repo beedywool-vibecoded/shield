@@ -42,6 +42,18 @@ export interface Status {
     admin: boolean;
     nfc: { supported: boolean; enabled: boolean };
     today: Record<PlatformKey, DayCounts>;
+    /** The names of the apps modes list, by package */
+    appNames: Record<string, string>;
+    /** Blocks today per mode id */
+    modeBlocks: Record<string, number>;
+}
+
+/** One app of the phone, for the mode editor's list */
+export interface PhoneApp {
+    pkg: string;
+    label: string;
+    /** A PNG data URL ('' when the app has none) */
+    icon: string;
 }
 
 /** Why a call failed: `code` for the app's logic, `message` written for people. */
@@ -73,6 +85,8 @@ export interface ShieldPlugin {
     setConfig(o: { config: Config }): Promise<Status>;
     pause(o: { minutes: number }): Promise<Status>;
     resume(): Promise<Status>;
+    /** The phone's apps a mode may block, with their icons (only while the mode editor is open) */
+    apps(): Promise<{ apps: PhoneApp[] }>;
     /** Opens a 5-minute session for changes in strict mode; rejects 'wrong' or 'wait' */
     unlockPin(o: { pin: string }): Promise<Status>;
     setPin(o: { pin: string }): Promise<Status>;

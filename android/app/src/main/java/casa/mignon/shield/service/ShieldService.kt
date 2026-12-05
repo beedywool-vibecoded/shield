@@ -64,10 +64,21 @@ class ShieldService : AccessibilityService() {
         e.strictOn = State.strict.on
         e.pausedUntil = State.pausedUntil
         e.launchers = launchers()
+        e.excluded = setOfNotNull(packageName, defaultDialer())
         val info = serviceInfo ?: return
         // An empty list would mean every app: a name no app has keeps the service idle instead
         info.packageNames = e.packages().ifEmpty { listOf("$packageName.none") }.toTypedArray()
         serviceInfo = info
+    }
+
+    private fun defaultDialer(): String? =
+        runCatching { getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage }.getOrNull()
+
+    private val labels = mutableMapOf<String, String>()
+
+    /** The app's name as the launcher shows it (kept: asked once per app while the service runs) */
+    private fun labelOf(pkg: String): String = labels.getOrPut(pkg) {
+        runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull() ?: ""
     }
 
     private fun launchers(): Set<String> {
@@ -174,6 +185,10 @@ class ShieldService : AccessibilityService() {
                 }
                 fx.platform?.let { p -> overlay?.show(p.blockedTitle, p.label) }
             }
+            is Effect.BlockApp -> {
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                overlay?.show(blockedTitle(labelOf(fx.pkg)), fx.mode.name)
+            }
             is Effect.Friction -> startFriction(fx.pkg, fx.platform)
             is Effect.Check -> {
                 // One pending re-check at most, and never a far-away one (that is what events are for)
@@ -248,6 +263,10 @@ class ShieldService : AccessibilityService() {
     }
 
     companion object {
+        /** "YouTube is blocked"; a long or missing name: "App blocked" (the title stays one or two lines) */
+        fun blockedTitle(label: String): String =
+            if (label.isBlank() || label.length > 22) "App blocked" else "$label is blocked"
+
         /** The running service, for the wait screen's pass and the block screen's preview (same process) */
         @Volatile var instance: ShieldService? = null
 

@@ -38,6 +38,8 @@ sealed class Effect {
     data class Leave(val act: Act, val platform: Platform?, val why: String) : Effect()
     /** Show the wait screen before this app opens */
     data class Friction(val pkg: String, val platform: Platform) : Effect()
+    /** A mode blocks this whole app: the block screen with the mode's name, then Home */
+    data class BlockApp(val pkg: String, val mode: Mode) : Effect()
     /** Check the screen once more after this delay (one pending check at a time) */
     data class Check(val delayMs: Long) : Effect()
 }
@@ -79,6 +81,8 @@ class Engine(
     var pausedUntil = 0L
     /** Launcher packages: listened only while a wait screen is on, so going Home counts as leaving */
     var launchers: Set<String> = emptySet()
+    /** Apps no mode may block on this phone besides [Modes.NEVER]: the default dialer (launchers are added) */
+    var excluded: Set<String> = emptySet()
 
     private val detectors: Map<Platform, Detector> = mapOf(
         Platform.INSTAGRAM to InstagramDetector(rules.instagram, rules.single),
@@ -98,6 +102,17 @@ class Engine(
     private var lastTab = Long.MIN_VALUE / 2
     private var usageApp: Platform? = null
     private var usageLast = 0L
+    private val modeBlockedAt = mutableMapOf<String, Long>()
+
+    private fun neverBlocked() = excluded + launchers
+
+    /** The mode blocking this app now, or null (decided on the package and the time alone). */
+    fun modeFor(pkg: String, now: Long = clock.now()): Mode? {
+        val c = config
+        // Cheap first: most events come from apps no mode lists
+        if (c.modes.none { pkg in it.apps } || pkg in excluded || pkg in launchers) return null
+        return Modes.blocking(c, pkg, now, clock.minuteOfWeek(now), pausedUntil)
+    }
 
     /** The packages the service should listen to, given the config (setServiceInfo). */
     fun packages(): List<String> {
@@ -109,6 +124,7 @@ class Engine(
         }
         if (c.enabled && c.friction.apps.isNotEmpty()) out += launchers
         if (strictOn) out += rules.guard.packages
+        out += Modes.watched(c, neverBlocked())
         return out.toList()
     }
 
@@ -128,6 +144,18 @@ class Engine(
 
     /** Every event: cheap bookkeeping, no tree. */
     fun note(e: Event, now: Long = clock.now()): Noted {
+        // A mode blocks the whole app: every window it brings to the front goes Home, no pass. Its
+        // other events do nothing (the window that follows is caught again).
+        val mode = modeFor(e.pkg, now)
+        if (mode != null) {
+            if (e.type != EventType.WINDOW_STATE) return Noted(emptyList(), false)
+            lastPkg = e.pkg
+            closeUsage(now)
+            // One block counted per opening, not per window of it
+            if (now - (modeBlockedAt[e.pkg] ?: Long.MIN_VALUE / 2) > 3000) stats.blockMode(clock.day(now), mode.id)
+            modeBlockedAt[e.pkg] = now
+            return Noted(listOf(Effect.BlockApp(e.pkg, mode)), false)
+        }
         val p = rules.platformOf(e.pkg)
         val effects = mutableListOf<Effect>()
         val prev = lastPkg
@@ -185,6 +213,7 @@ class Engine(
             return listOf(Effect.Leave(v.act, null, v.why), Effect.Check(t.recheckMs))
         }
         val p = rules.platformOf(pkg) ?: return emptyList()
+        if (modeFor(pkg, now) != null) return emptyList()
         val c = config
         if (!c.enabled || !c.rule(p).on) { closeUsage(now); return emptyList() }
         val det = detectors.getValue(p)

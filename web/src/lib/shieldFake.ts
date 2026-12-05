@@ -4,7 +4,7 @@
 // sets `window.shieldFake` before the app starts: the state, whether a tag touches by itself.
 import { WebPlugin } from '@capacitor/core';
 import { defaultConfig, loosens, PLATFORMS, type Config, type PlatformKey } from './config';
-import type { DayCounts, KeyInfo, ScanOp, ShieldPlugin, Status } from './shield';
+import type { DayCounts, KeyInfo, PhoneApp, ScanOp, ShieldPlugin, Status } from './shield';
 
 interface FakeState {
     config: Config;
@@ -14,6 +14,46 @@ interface FakeState {
     admin: boolean;
     nfc: { supported: boolean; enabled: boolean };
     days: Record<string, Partial<Record<PlatformKey, DayCounts>>>;
+    /** Blocks today per mode id */
+    modeBlocks?: Record<string, number>;
+}
+
+/** A pretend phone's apps (package, name, the hue of its stand-in icon) */
+export const FAKE_APPS: [string, string, number][] = [
+    ['com.android.chrome', 'Chrome', 210],
+    ['com.google.android.gm', 'Gmail', 0],
+    ['com.google.android.apps.maps', 'Maps', 130],
+    ['com.whatsapp', 'WhatsApp', 140],
+    ['com.instagram.android', 'Instagram', 320],
+    ['com.google.android.youtube', 'YouTube', 0],
+    ['com.reddit.frontpage', 'Reddit', 20],
+    ['com.twitter.android', 'X', 220],
+    ['com.netflix.mediaclient', 'Netflix', 355],
+    ['com.spotify.music', 'Spotify', 140],
+    ['com.supercell.clashroyale', 'Clash Royale', 45],
+    ['com.king.candycrushsaga', 'Candy Crush Saga', 290],
+    ['com.slack', 'Slack', 280],
+    ['com.microsoft.teams', 'Teams', 245],
+    ['com.amazon.mShop.android.shopping', 'Amazon Shopping', 35],
+    ['com.duolingo', 'Duolingo', 95],
+];
+
+/** A stand-in app icon: a tinted rounded square with the first letter (the browser has no app icons) */
+function fakeIcon(label: string, hue: number): string {
+    const c = document.createElement('canvas');
+    c.width = c.height = 96;
+    const g = c.getContext('2d');
+    if (!g) return '';
+    g.fillStyle = `hsl(${hue} 55% 55%)`;
+    g.beginPath();
+    g.roundRect(4, 4, 88, 88, 26);
+    g.fill();
+    g.fillStyle = 'white';
+    g.font = '600 46px sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(label.charAt(0), 48, 52);
+    return c.toDataURL('image/png');
 }
 
 interface FakeControl {
@@ -79,6 +119,8 @@ export class FakeShield extends WebPlugin implements ShieldPlugin {
             days: sampleDays(),
         };
         this.s = saved ? (JSON.parse(saved) as FakeState) : { ...base, ...this.ctl.state };
+        // A state from before modes has none
+        this.s.config.modes ??= [];
         this.ctl.tap = () => {
             const p = this.pending;
             this.pending = null;
@@ -124,12 +166,25 @@ export class FakeShield extends WebPlugin implements ShieldPlugin {
                 admin: this.s.admin,
                 nfc: this.s.nfc,
                 today: Object.fromEntries(PLATFORMS.map((p) => [p.key, today[p.key] ?? { b: 0, ms: 0, o: 0 }])),
+                appNames: Object.fromEntries(
+                    FAKE_APPS.filter(([pkg]) => this.s.config.modes.some((m) => m.apps.includes(pkg))).map(
+                        ([pkg, label]) => [pkg, label]
+                    )
+                ),
+                modeBlocks: this.s.modeBlocks ?? {},
             })
         ) as Status;
     }
 
     async stats() {
         return { days: JSON.parse(JSON.stringify(this.s.days)) as FakeState['days'], today: dayKey(Date.now()) };
+    }
+
+    async apps(): Promise<{ apps: PhoneApp[] }> {
+        // The phone takes a moment to draw the icons
+        await new Promise((r) => setTimeout(r, 300));
+        const apps = FAKE_APPS.map(([pkg, label, hue]) => ({ pkg, label, icon: fakeIcon(label, hue) }));
+        return { apps: apps.sort((a, b) => a.label.localeCompare(b.label)) };
     }
 
     private unlocked() {

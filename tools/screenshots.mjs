@@ -29,7 +29,31 @@ const CONFIG = {
     apps: apps({ youtube: 15, facebook: 5 }),
     schedule: { always: true, from: 9 * 60, to: 18 * 60, days: [1, 2, 3, 4, 5, 6, 7] },
     friction: { apps: ['instagram'], seconds: 10 },
+    modes: [],
 };
+// Neither today nor yesterday (an overnight schedule from yesterday reaches into today)
+const isoDay = (t) => ((new Date(t).getDay() + 6) % 7) + 1;
+const OFF_DAYS = [1, 2, 3, 4, 5, 6, 7].filter((d) => d !== isoDay(now) && d !== isoDay(now - 86400e3));
+// Two modes: one on by hand, one on a schedule that is never now (no day), so the shots don't depend on the hour
+const MODES = [
+    {
+        id: 'work',
+        name: 'Work',
+        icon: 'work',
+        apps: ['com.reddit.frontpage', 'com.netflix.mediaclient', 'com.supercell.clashroyale'],
+        on: true,
+        schedule: null,
+    },
+    {
+        id: 'sleep',
+        name: 'Sleep',
+        icon: 'sleep',
+        apps: ['com.whatsapp', 'com.instagram.android'],
+        on: false,
+        schedule: { from: 22 * 60 + 30, to: 7 * 60, days: OFF_DAYS },
+    },
+];
+const WITH_MODES = { config: { ...CONFIG, modes: MODES }, modeBlocks: { work: 2 } };
 const READY = { pin: '1234', keys: KEYS, on: false, since: 0, emergencyAt: 0 };
 const STRICT = { ...READY, on: true, since: now - 3 * 86400e3 };
 
@@ -97,6 +121,14 @@ async function go(p, path) {
     await p.waitForSelector('.page');
     await settle(p);
 }
+/** Scrolls the open dialog's content to its end (the phone's full-screen dialog or the popup's body) */
+const dialogEnd = (p) =>
+    p.evaluate(() => {
+        const d = [...document.querySelectorAll('dialog[open]')].pop();
+        for (const el of d ? [d, ...d.querySelectorAll('*')] : [])
+            if (el.scrollHeight > el.clientHeight + 4 && getComputedStyle(el).overflowY !== 'visible')
+                el.scrollTop = el.scrollHeight;
+    });
 const tap = (p) => p.evaluate(() => window.shieldFake.tap());
 const dlg = (p) => p.locator('dialog[open]').last();
 
@@ -128,6 +160,57 @@ for (const [w, h, dark, tag] of [
 p = await open({ state: { strict: STRICT, admin: true } });
 await go(p, '/');
 await shot(p, 'home-strict-360');
+await p.context().close();
+
+// Modes: none yet, then two; the editor, new and existing; strict mode
+p = await open();
+await go(p, '/');
+await shot(p, 'home-modes-empty-360');
+await p.getByRole('button', { name: 'Add', exact: true }).click();
+await settle(p, 1200);
+await shot(p, 'mode-new-360', false);
+await dlg(p).getByLabel('Name').fill('Focus');
+await dlg(p)
+    .getByRole('checkbox', { name: /Reddit/ })
+    .click();
+await dlg(p)
+    .getByRole('checkbox', { name: /YouTube/ })
+    .click();
+await dlg(p).getByRole('switch', { name: 'On a schedule' }).click();
+await settle(p, 900);
+await dialogEnd(p);
+await settle(p, 300);
+await shot(p, 'mode-new-filled-360', false);
+await dlg(p).getByRole('button', { name: 'Save' }).click();
+await settle(p, 900);
+await shot(p, 'home-mode-added-360');
+await p.context().close();
+
+for (const [w, h, dark, tag] of [
+    [360, 780, false, '360'],
+    [360, 780, true, 'dark-360'],
+    [1200, 900, false, '1200'],
+    [1200, 900, true, 'dark-1200'],
+]) {
+    p = await open({ width: w, height: h, dark, state: WITH_MODES });
+    await go(p, '/');
+    await shot(p, `home-modes-${tag}`);
+    if (tag === '360') await corners(p, 'modes');
+    await p.getByRole('button', { name: 'Edit Sleep' }).click();
+    await settle(p, 1200);
+    await shot(p, `mode-edit-${tag}`, false);
+    await dialogEnd(p);
+    await settle(p, 300);
+    await shot(p, `mode-edit-end-${tag}`, false);
+    await p.context().close();
+}
+
+p = await open({ state: { ...WITH_MODES, strict: STRICT, admin: true } });
+await go(p, '/');
+await shot(p, 'home-modes-strict-360');
+await p.getByRole('button', { name: 'Edit Work' }).click();
+await settle(p, 1200);
+await shot(p, 'mode-edit-strict-360', false);
 await p.context().close();
 
 // Limits

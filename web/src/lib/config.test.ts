@@ -6,6 +6,7 @@ import {
     defaultConfig,
     fromClock,
     loosens,
+    modeActive,
     scheduleLabel,
     toClock,
     type Config,
@@ -152,4 +153,100 @@ test('a backup reads back, other files are refused', () => {
     );
     assert.equal(odd.config.apps.instagram.minutes, 240);
     assert.deepEqual(odd.config.friction, { apps: ['tiktok'], seconds: 10 });
+});
+
+// ---- Modes ----
+
+const night = (): Config =>
+    edit(defaultConfig(), (c) =>
+        c.modes.push({
+            id: 'm1',
+            name: 'Sleep',
+            icon: 'sleep',
+            apps: ['com.example.game', 'com.example.chat'],
+            on: true,
+            schedule: { from: 22 * 60, to: 7 * 60, days: [1, 2] },
+        })
+    );
+
+test('modes: on by hand or by schedule, overnight too, only while Shield is on and not paused', () => {
+    const c = edit(night(), (x) => (x.modes[0].on = false));
+    const m = c.modes[0];
+    assert.equal(modeActive(c, m, 0, 21 * 60 + 59, 0), false);
+    assert.equal(modeActive(c, m, 0, 22 * 60, 0), true); // Monday 22:00
+    assert.equal(modeActive(c, m, 0, 1440 + 6 * 60, 0), true); // Tuesday 06:00 belongs to Monday
+    assert.equal(modeActive(c, m, 0, 2 * 1440 + 8 * 60, 0), false);
+    const byHand = night();
+    assert.equal(modeActive(byHand, byHand.modes[0], 0, 12 * 60, 0), true);
+    assert.equal(modeActive(byHand, byHand.modes[0], 0, 12 * 60, 1000), false); // paused
+    const off = edit(byHand, (x) => (x.enabled = false));
+    assert.equal(modeActive(off, off.modes[0], 0, 12 * 60, 0), false);
+});
+
+test('strict mode: modes only tighten (the same rule as Modes.kt)', () => {
+    const cur = night();
+    assert.equal(
+        loosens(
+            cur,
+            edit(cur, (c) => c.modes[0].apps.push('com.example.more'))
+        ),
+        null
+    );
+    assert.equal(
+        loosens(
+            cur,
+            edit(cur, (c) => (c.modes[0].schedule!.days = [1, 2, 3]))
+        ),
+        null
+    );
+    assert.match(
+        loosens(
+            cur,
+            edit(cur, (c) => (c.modes[0].on = false))
+        )!,
+        /Sleep stays on/
+    );
+    assert.match(
+        loosens(
+            cur,
+            edit(cur, (c) => c.modes[0].apps.pop())
+        )!,
+        /can't leave Sleep/
+    );
+    assert.match(
+        loosens(
+            cur,
+            edit(cur, (c) => (c.modes = []))
+        )!,
+        /can't be deleted/
+    );
+    assert.match(
+        loosens(
+            cur,
+            edit(cur, (c) => (c.modes[0].schedule = null))
+        )!,
+        /schedule stays/
+    );
+    assert.match(
+        loosens(
+            cur,
+            edit(cur, (c) => (c.modes[0].schedule!.to = 6 * 60))
+        )!,
+        /can only get longer/
+    );
+});
+
+test('backup: modes come back; an old backup has none', () => {
+    const c = night();
+    assert.deepEqual(parseBackup(JSON.stringify(makeBackup(c))).config.modes, c.modes);
+    const old = makeBackup(defaultConfig()) as unknown as { config: Record<string, unknown> };
+    delete old.config.modes;
+    assert.deepEqual(parseBackup(JSON.stringify(old)).config.modes, []);
+    const broken = edit(c, (x) => {
+        x.modes[0].apps.push('not a package');
+        (x.modes[0] as { icon: string }).icon = 'rocket';
+    });
+    const back = parseBackup(JSON.stringify(makeBackup(broken))).config.modes[0];
+    assert.equal(back.icon, 'focus');
+    assert.deepEqual(back.apps, c.modes[0].apps);
 });
