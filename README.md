@@ -10,7 +10,7 @@ An Android app that blocks short-video feeds and leaves the rest of each app alo
 | Facebook  | Reels       | Feed, Marketplace, a reel sent in a chat                         |
 | Snapchat  | Spotlight   | Chats, camera, Stories                                           |
 
-When a feed opens, Shield goes back (or to another tab) and shows a one-second "Reels blocked" screen.
+When a feed opens, Shield goes back (or to another tab) and shows a short "Reels blocked" screen (about two seconds; a tap sends it away).
 On Instagram, TikTok and Facebook, a video you open yourself can play (only the feed and the swipe to
 the next one are blocked) or be blocked too: **Shield → Videos you open**.
 
@@ -22,7 +22,7 @@ the next one are blocked) or be blocked too: **Shield → Videos you open**.
 - **Strict mode**: a PIN guards every change, settings can only get stricter, Shield can't be
   turned off or uninstalled, and only an **NFC key tag** you paired turns strict mode off. Lost the
   tag? An emergency unlock turns it off after 24 hours (you can cancel it).
-- **Beacon**: a Beacon tag automation can turn Shield on (and off, outside strict mode).
+- **Beacon**: a Beacon tag automation can turn Shield on, and off or pause it for a few minutes (outside strict mode).
 
 Everything stays on the phone: no account, no server. **Settings → Backup** exports the settings to
 one file and imports them back.

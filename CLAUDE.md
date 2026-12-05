@@ -20,7 +20,7 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
 | Path                                                  | What                                                                                                                                                        |
 | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `web/src/app.ts`, `main.ts`, `icons.ts`, `styles.css` | Name, mark, sections, theme; the kit's install (`pwa: false`, no sign-in, `updates` from GitHub releases)                                                   |
-| `web/src/views/`                                      | Shield (home), Limits, Stats, Settings (the kit's `SettingsPage`, no-auth form)                                                                             |
+| `web/src/views/`                                      | Shield (home), Limits, Stats, Settings (the kit's `SettingsPage`, no-auth: General, then Strict, Access, Backup tabs)                                       |
 | `web/src/components/`                                 | PIN dialogs, the "hold your key tag" dialog                                                                                                                 |
 | `web/src/lib/config.ts`                               | The settings' shape (a contract with `core/Config.kt`) and "only stricter" (mirrors `core/Policy.kt`)                                                       |
 | `web/src/lib/shield.ts`, `shieldFake.ts`              | The bridge's interface (`registerPlugin('Shield')`); the browser's stand-in (dev, screenshots, `window.shieldFake`)                                         |
@@ -64,8 +64,12 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
   the tag (in the app with reader mode, or with the app closed through `KeyActivity`'s
   `NDEF_DISCOVERED` filter) and compares against every stored hash in constant time.
 - **The block screen and the wait screen** are native views in the theme's colors: the web side sends
-  the computed kit color roles (`setTheme`) whenever the theme changes; without them, the kit's
-  baseline light and dark roles. The block screen (`BlockOverlay`, about 1 s, full screen) draws the
+  the computed kit color roles for both light and dark (`setTheme`) whenever the theme changes;
+  without them, the kit's baseline light and dark roles. Which set is used is decided at each show
+  (`Theme.phoneIsDark`: the phone's night mode now, not the service's start-up configuration). The
+  block screen (`BlockOverlay`, about 2.6 s: in, held about 1.5 s, 350 ms fade; a tap fades it out
+  early; animations removed: still picture for 2.4 s; full screen, with a few large kit shapes in
+  container tones drifting behind, `ui/DriftShapesView`, driven by the same animator) draws the
   kit's own shapes (`ui/KitShapes`: the polar formula of shapes.ts, cookie morphing into clover by
   blending radii; no androidx.graphics.shapes) on the kit's springs (`ui/KitMotion`), in Google Sans
   Flex (`ui/KitFont`, ASCII TrueType cut from the kit's file by `tools/build-native-font.mjs`). One
@@ -75,7 +79,10 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
   lets one video opened on purpose play (the detectors' `Verdict.allowed`, with the act to leave it);
   true makes the engine leave it like the feed. Turning it on tightens, off loosens (strict mode).
 - **Beacon**: `ControlReceiver` (`SET_ENABLED`, signature permission `casa.mignon.shield.permission.CONTROL`,
-  same key as Beacon). "Turn on" always works; "turn off" is refused in strict mode (a toast says so).
+  same key as Beacon; `PAUSE` with `EXTRA_MINUTES` 1 to 240, see `docs/shield-intent.md`). "Turn on"
+  always works; "turn off" and "pause" are refused in strict mode (a toast says so). A pause is the
+  app's own (`State.pausedUntil`, the Home countdown), decided by `core/RemotePause`; ignored when
+  Shield is off; turning on or off clears it.
 - **Updates**: the kit's About card checks the latest GitHub release (`githubReleaseUpdater`); the APK
   is downloaded (redirects followed by hand, GitHub hosts only) and Android's installer opens
   (`Shield.installApk`, `REQUEST_INSTALL_PACKAGES`, FileProvider).

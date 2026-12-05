@@ -303,15 +303,16 @@ class ShieldPlugin : Plugin() {
         call.resolve()
     }
 
-    /** The kit's colors as the UI shows them, for the native overlay and wait screen (Theme.kt). */
+    /**
+     * The kit's color roles of the current seed, light and dark (web/src/lib/themeSync.ts), and the
+     * person's mode, for the native block screen and wait screen (Theme.kt), drawn in whatever mode the
+     * phone is in at the time.
+     */
     @PluginMethod
     fun setTheme(call: PluginCall) {
-        val mode = call.getString("mode") ?: "system"
-        val dark = call.getBoolean("dark", false) == true
-        val roles = call.getObject("roles") ?: JSObject()
         val saved = State.theme ?: JSONObject()
-        saved.put("mode", mode)
-        saved.put(if (dark) "dark" else "light", JSONObject(roles.toString()))
+        saved.put("mode", call.getString("mode") ?: "system")
+        for (k in listOf("light", "dark")) call.getObject(k)?.let { saved.put(k, JSONObject(it.toString())) }
         State.theme = saved
         call.resolve()
     }

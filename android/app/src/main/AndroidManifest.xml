@@ -122,6 +122,7 @@
             android:permission="casa.mignon.shield.permission.CONTROL">
             <intent-filter>
                 <action android:name="casa.mignon.shield.action.SET_ENABLED" />
+                <action android:name="casa.mignon.shield.action.PAUSE" />
             </intent-filter>
         </receiver>
 

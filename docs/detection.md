@@ -187,9 +187,10 @@ Every other Settings page stays usable: a page must name Shield to be touched.
 ## What happens on a block
 
 1. The action: Back, a click on a tab node, a 60 ms tap gesture, or Home.
-2. A small card in Shield's colors ("Reels blocked", "Shorts blocked", "TikTok blocked",
-   "Spotlight blocked") drawn as an accessibility overlay (no overlay permission, no WebView): it
-   rises in, stays 1.5 s, fades. With reduced motion it just appears and goes.
+2. The block screen in Shield's colors, in the phone's light or dark mode ("Reels blocked", "Shorts
+   blocked", "TikTok blocked", "Spotlight blocked"), drawn as a full-screen accessibility overlay (no
+   overlay permission, no WebView): about 2.6 s (held 1.5 s once everything is in), a tap fades it
+   out early. With animations removed it's a still picture for 2.4 s.
 3. The block counts in today's stats.
 
 ## What was left out, and why

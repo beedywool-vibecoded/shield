@@ -185,11 +185,17 @@ for (const [w, h, dark, tag] of [
     await p.context().close();
 }
 
-// Settings: nothing set up, then the PIN and a key tag, then strict mode
+// Settings, every tab (General is the kit's; Strict, Access, Backup are Shield's)
+const TABS = ['general', 'strict', 'access', 'backup'];
 p = await open();
-await go(p, '/settings');
-await settle(p, 1500);
-await shot(p, 'settings-new-360');
+for (const t of TABS) {
+    await go(p, `/settings/${t}`);
+    await settle(p, 1200);
+    await shot(p, `settings-${t}-new-360`);
+}
+// Strict: nothing set up, then the PIN and a key tag, then strict mode
+await go(p, '/settings/strict');
+await settle(p, 1200);
 await p.getByRole('button', { name: 'Set', exact: true }).click();
 await settle(p);
 await dlg(p).getByLabel('PIN', { exact: true }).fill('1234');
@@ -221,7 +227,7 @@ await shot(p, 'strict-on-confirm-360', false);
 await p.context().close();
 
 p = await open({ state: { strict: STRICT, admin: true } });
-await go(p, '/settings');
+await go(p, '/settings/strict');
 await settle(p, 1500);
 await shot(p, 'settings-strict-360');
 await p.getByRole('button', { name: /Turn off with a key tag/ }).click();
@@ -241,14 +247,17 @@ await shot(p, 'settings-emergency-360');
 await p.context().close();
 
 for (const [w, h, dark, tag] of [
+    [360, 780, false, '360'],
     [360, 780, true, 'dark-360'],
     [1200, 900, false, '1200'],
     [1200, 900, true, 'dark-1200'],
 ]) {
     p = await open({ width: w, height: h, dark, state: { strict: READY, admin: true } });
-    await go(p, '/settings');
-    await settle(p, 1500);
-    await shot(p, `settings-${tag}`);
+    for (const t of TABS) {
+        await go(p, `/settings/${t}`);
+        await settle(p, 1200);
+        await shot(p, `settings-${t}-${tag}`);
+    }
     await p.context().close();
 }
 

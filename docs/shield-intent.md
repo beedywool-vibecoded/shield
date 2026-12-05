@@ -1,8 +1,11 @@
 # The Shield contract
 
-Beacon's automation action **Shield: turn on / turn off** asks the sibling app Shield
+Beacon's automation step **Shield: turn on / turn off / pause** asks the sibling app Shield
 (`casa.mignon.shield`, built later) to switch itself on or off. This page is the whole contract: Shield
 implements its side from it, and neither app changes it without changing the other.
+
+Two broadcasts: **SET_ENABLED** (on or off, since Beacon 0.1) and **PAUSE** (off for a few minutes,
+then back on by itself, since Beacon 0.2.0). Same package, flags and permission for both.
 
 ## The broadcast
 
@@ -16,7 +19,21 @@ implements its side from it, and neither app changes it without changing the oth
 | Flags               | `Intent.FLAG_INCLUDE_STOPPED_PACKAGES` (a Shield never opened since install still gets it)  |
 | Receiver permission | `casa.mignon.shield.permission.CONTROL` (the sender only delivers to a receiver holding it) |
 
-Beacon's code: `Shield` in `android/app/src/main/java/casa/mignon/beacon/automation/ActionRunner.kt`.
+### Pause (Beacon 0.2.0)
+
+| What             | Value                                                                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| Action           | `casa.mignon.shield.action.PAUSE`                                                               |
+| Extra (required) | `casa.mignon.shield.extra.MINUTES`: `int`, 1 to 240 (Beacon clamps it; the step's default is 5) |
+| Extra (optional) | `casa.mignon.shield.extra.SOURCE`: `String`, the sender's package                               |
+
+Shield turns itself off now and back on after that many minutes, keeping the time itself (Beacon
+sends one broadcast and forgets it). A new PAUSE replaces the running one; SET_ENABLED cancels it.
+If Shield is already off, a PAUSE does nothing (it must not turn Shield on later). Strict mode refuses
+it, like "turn off" (a toast says so). Shield implements it since 0.1.2: the pause is the same as the
+app's own (the Home page counts it down), longer.
+
+Beacon's code: `Shield` in `android/app/src/main/java/casa/mignon/beacon/automation/Shield.kt`.
 Before sending, Beacon checks Shield is installed (`<queries><package android:name="casa.mignon.shield"/>`)
 and otherwise says "Shield is not installed".
 
@@ -52,14 +69,17 @@ update, a toast) if it wants one.
     android:permission="casa.mignon.shield.permission.CONTROL">
     <intent-filter>
         <action android:name="casa.mignon.shield.action.SET_ENABLED" />
+        <action android:name="casa.mignon.shield.action.PAUSE" />
     </intent-filter>
 </receiver>
 ```
 
 `android:permission` on the receiver means only an app **holding** the signature permission (Beacon,
 signed with the same key) can deliver to it: any other app's broadcast is dropped by Android before
-Shield sees it. The receiver reads `getBooleanExtra(EXTRA_ENABLED, …)`; a broadcast without the
-extra is ignored. It does its work quickly (or hands it to `goAsync()`), with no service left running
+Shield sees it. The receiver reads `getBooleanExtra(EXTRA_ENABLED, …)` (SET_ENABLED) or
+`getIntExtra(EXTRA_MINUTES, 0)` (PAUSE); a broadcast without its extra is ignored. The pause's end
+is a time Shield keeps (`pausedUntil`) and compares when something happens: no alarm, nothing running
+between. It does its work quickly (or hands it to `goAsync()`), with no service left running
 (the battery rules in [../CLAUDE.md](../CLAUDE.md) apply to Shield too).
 
 ## What protects it
