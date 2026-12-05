@@ -20,7 +20,7 @@ the next one are blocked) or be blocked too: **Shield → Videos you open**.
 - **Wait before opening**: an optional breathing screen before chosen apps open.
 - **Stats**: blocks, minutes watched and app opens, today and over 7 days.
 - **Strict mode**: a PIN guards every change, settings can only get stricter, Shield can't be
-  turned off or uninstalled, and only an **NFC key tag** you paired turns strict mode off. Lost the
+  turned off or uninstalled, and an **NFC key tag** you paired turns strict mode on and off. Lost the
   tag? An emergency unlock turns it off after 24 hours (you can cancel it).
 - **Beacon**: a Beacon tag automation can turn Shield on, and off or pause it for a few minutes (outside strict mode).
 
@@ -63,10 +63,13 @@ accessibility and uninstall screens, so the protection can't be removed from Set
 1. Settings → Strict mode → **PIN: Set**.
 2. **Key tags: Add**, give it a name, and hold an NFC tag (NTAG213/215/216 sticker, card or key fob)
    to the back of the phone. Anything on the tag is replaced by Shield's key. Pair a spare too.
-3. **Turn on strict mode**.
+3. **Turn on strict mode**, or hold the tag to the phone with Shield closed (that needs the PIN,
+   uninstall protection and accessibility access; if one is missing, Shield opens and says which).
 
 To turn it off: **Turn off with a key tag** and hold a paired tag, or simply hold the tag to the
-phone with Shield closed. Keep the tags away from the phone, somewhere that takes effort to reach.
+phone with Shield closed: with Shield closed, each tap turns strict mode on or off, and a short screen
+says which. Uninstall protection stays on when strict mode turns off (Android's settings remove it).
+Keep the tags away from the phone, somewhere that takes effort to reach.
 
 ## Prerequisites (to build)
 

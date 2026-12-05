@@ -246,6 +246,22 @@ await settle(p, 1200);
 await shot(p, 'settings-emergency-360');
 await p.context().close();
 
+// A key tag tapped with Shield closed, uninstall protection off: the Strict tab says so
+for (const [dark, tag] of [
+    [false, '360'],
+    [true, 'dark-360'],
+]) {
+    p = await open({
+        dark,
+        state: { strict: READY, admin: false },
+        fake: { launch: { tab: 'strict', missing: 'admin' } },
+    });
+    await go(p, '/');
+    await settle(p, 1500);
+    await shot(p, `settings-strict-tag-missing-${tag}`);
+    await p.context().close();
+}
+
 for (const [w, h, dark, tag] of [
     [360, 780, false, '360'],
     [360, 780, true, 'dark-360'],

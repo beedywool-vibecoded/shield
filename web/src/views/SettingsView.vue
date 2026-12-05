@@ -16,7 +16,7 @@ import { confirmAction, confirmDelete } from '@beedywool/kit/lib/confirm';
 import { now, shortLeft } from '@beedywool/kit/lib/format';
 import NewPinDialog from '@/components/NewPinDialog.vue';
 import { Shield, bridgeError, type KeyInfo } from '@/lib/shield';
-import { guarded, state } from '@/lib/state';
+import { guarded, state, tagNote } from '@/lib/state';
 import { PLATFORMS } from '@/lib/config';
 import { holdKey } from '@/lib/keyScan';
 import { backupName, makeBackup, parseBackup } from '@/lib/backup';
@@ -43,6 +43,26 @@ const missing = computed(() => {
     if (!s.value.service) return 'Turn on accessibility access first.';
     return '';
 });
+
+/** A key tag tapped with Shield closed couldn't turn strict mode on: what's missing, while it still is */
+const tagMissing = computed(() => {
+    if (strict.value.on) return '';
+    const m = tagNote.missing;
+    if (m === 'pin' && !strict.value.pinSet) return 'pin';
+    if (m === 'admin' && !s.value.admin) return 'admin';
+    if (m === 'service' && !s.value.service) return 'service';
+    return '';
+});
+const TAG_NOTES: Record<string, string> = {
+    pin: 'Your key tag needs a PIN first.',
+    admin: 'Your key tag needs uninstall protection first.',
+    service: 'Your key tag needs accessibility access first.',
+};
+function fixTagMissing() {
+    if (tagMissing.value === 'pin') pinOpen.value = true;
+    else if (tagMissing.value === 'admin') void Shield.requestAdmin();
+    else void Shield.openAccessibility();
+}
 
 const pinOpen = ref(false);
 
@@ -160,10 +180,21 @@ async function importBackup() {
                         <p class="muted small lead">
                             {{
                                 strict.on
-                                    ? `On since ${dateText(strict.since)}. Only a key tag turns it off.`
-                                    : 'Hard to turn off: only a key tag does it.'
+                                    ? `On since ${dateText(strict.since)}. A key tag turns it off.`
+                                    : 'A key tag turns strict mode on and off.'
                             }}
                         </p>
+                        <M3Reveal :show="Boolean(tagMissing)">
+                            <div class="tag-wrap">
+                                <div class="note-card tag-note">
+                                    <Icon name="contactless" />
+                                    <div class="grow">{{ TAG_NOTES[tagMissing] }}</div>
+                                    <button type="button" class="btn btn-tonal st" @click="fixTagMissing">
+                                        {{ tagMissing === 'pin' ? 'Set' : 'Turn on' }}
+                                    </button>
+                                </div>
+                            </div>
+                        </M3Reveal>
 
                         <div class="rows">
                             <div class="setting">
@@ -188,7 +219,7 @@ async function importBackup() {
                                             strict.keys.length
                                                 ? strict.on
                                                     ? "Can't change while strict mode is on."
-                                                    : 'Any of them turns strict mode off.'
+                                                    : 'Any of them turns strict mode on and off.'
                                                 : 'An NFC tag that turns strict mode off.'
                                         }}
                                     </div>
@@ -450,6 +481,13 @@ async function importBackup() {
 }
 .em-wrap {
     padding-top: 8px;
+}
+.tag-wrap {
+    padding-top: 12px;
+}
+.tag-note {
+    padding: 14px 16px;
+    border-radius: 12px;
 }
 .emergency {
     padding: 14px 16px;

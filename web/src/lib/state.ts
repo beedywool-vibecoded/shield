@@ -12,6 +12,21 @@ export const state = reactive({
     status: null as Status | null,
 });
 
+/** What a key tag couldn't do with Shield closed: strict mode didn't turn on, this is missing ('pin', 'admin', 'service') */
+export const tagNote = reactive({ missing: '' });
+
+/** Reads where a key tag sent Shield (KeyActivity), and goes there */
+export async function takeLaunch(go: (path: string) => void) {
+    try {
+        const l = await Shield.takeLaunch();
+        if (!l.tab) return;
+        tagNote.missing = l.missing ?? '';
+        go(`/settings/${l.tab}`);
+    } catch {
+        // An older native side: nothing to take
+    }
+}
+
 export async function refresh() {
     try {
         state.status = await Shield.status();

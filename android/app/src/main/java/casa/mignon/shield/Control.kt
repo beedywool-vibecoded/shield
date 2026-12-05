@@ -1,8 +1,10 @@
 package casa.mignon.shield
 
+import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.provider.Settings
+import casa.mignon.shield.core.KeyToggle
 import casa.mignon.shield.core.Keys
 import casa.mignon.shield.core.RemotePause
 import casa.mignon.shield.service.ShieldService
@@ -49,6 +51,30 @@ object Control {
         if (s.on) State.setStrict(s.copy(on = false, since = 0, emergencyAt = 0, fails = 0, waitUntil = 0))
         return true
     }
+
+    /**
+     * A key tag tapped with Shield closed (KeyActivity): a paired key toggles strict mode
+     * ([KeyToggle]). Turning it on also turns blocking on and ends a pause, like the Strict tab's button.
+     */
+    fun toggleWithKey(c: Context, uid: String, secret: ByteArray?): KeyToggle.Result {
+        State.init(c)
+        val r = KeyToggle.decide(State.strict, uid, secret, adminActive(c), serviceEnabled(c), System.currentTimeMillis())
+        when (r) {
+            is KeyToggle.Result.TurnedOff -> State.setStrict(r.strict)
+            is KeyToggle.Result.TurnedOn -> {
+                if (!State.config.enabled) State.setConfig(State.config.copy(enabled = true))
+                if (State.pausedUntil > 0) State.setPaused(0)
+                State.setStrict(r.strict)
+                State.pinSessionUntil = 0
+            }
+            else -> {}
+        }
+        return r
+    }
+
+    /** Uninstall protection (the device admin). Strict mode turning off leaves it on: only Settings removes it. */
+    fun adminActive(c: Context): Boolean =
+        c.getSystemService(DevicePolicyManager::class.java).isAdminActive(ComponentName(c, AdminReceiver::class.java))
 
     fun serviceEnabled(c: Context): Boolean {
         val me = ComponentName(c, ShieldService::class.java)

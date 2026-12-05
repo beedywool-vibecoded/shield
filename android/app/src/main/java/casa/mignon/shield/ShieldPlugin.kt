@@ -86,6 +86,19 @@ class ShieldPlugin : Plugin() {
     @PluginMethod
     fun status(call: PluginCall) = call.resolve(status())
 
+    /** Where a key tag sent Shield, once: `{ tab, missing }` or `{}` (read at start and on every resume) */
+    @PluginMethod
+    fun takeLaunch(call: PluginCall) {
+        val l = launch
+        launch = null
+        val out = JSObject()
+        if (l != null) {
+            out.put("tab", l.substringBefore(':'))
+            out.put("missing", l.substringAfter(':', ""))
+        }
+        call.resolve(out)
+    }
+
     @PluginMethod
     fun stats(call: PluginCall) {
         call.resolve(JSObject().put("days", JSObject(State.stats.toJson().toString())).put("today", clock.day(System.currentTimeMillis())))
@@ -454,6 +467,8 @@ class ShieldPlugin : Plugin() {
 
     companion object {
         const val SESSION_MS = 5 * 60_000L
+        /** Where KeyActivity sent Shield ("strict:pin": the Strict tab, a PIN missing), taken once by the web side */
+        @Volatile var launch: String? = null
     }
 }
 

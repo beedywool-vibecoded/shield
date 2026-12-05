@@ -22,6 +22,8 @@ interface FakeControl {
     auto?: number | null;
     /** The tag that touches is a paired key (unlock) */
     keyTag?: boolean;
+    /** Where a key tag sent Shield at start (KeyActivity): `{ tab: 'strict', missing: 'admin' }` */
+    launch?: { tab?: string; missing?: string };
     tap?: () => void;
 }
 
@@ -94,6 +96,11 @@ export class FakeShield extends WebPlugin implements ShieldPlugin {
         if (st.on && st.emergencyAt && st.emergencyAt <= Date.now()) Object.assign(st, { on: false, emergencyAt: 0 });
     }
 
+    async takeLaunch() {
+        const l = this.ctl.launch ?? {};
+        this.ctl.launch = undefined;
+        return l;
+    }
     async status(): Promise<Status> {
         this.settle();
         const now = Date.now();

@@ -13,8 +13,8 @@
     <string name="strict_no_pause">Strict mode is on: no pause.</string>
     <string name="paused_for">Shield is paused for %1$d min.</string>
     <string name="strict_keys_locked">Strict mode is on: key tags can\'t change.</string>
-    <string name="strict_off">Strict mode is off.</string>
-    <string name="key_ok">This is one of your keys.</string>
+    <string name="strict_on_title">Strict mode on</string>
+    <string name="strict_off_title">Strict mode off</string>
     <string name="key_unknown">This tag isn\'t one of your keys.</string>
     <string name="admin_explanation">While strict mode is on, Shield can\'t be uninstalled.</string>
     <string name="admin_disable_warning">Shield can be uninstalled after this.</string>

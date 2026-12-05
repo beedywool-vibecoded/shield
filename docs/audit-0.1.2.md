@@ -28,3 +28,12 @@ Every tab measured at 360 px light and dark and 1200 px light and dark: 0 misses
 permission. `core/RemotePause` decides: paused until now + minutes (the Home countdown shows it),
 refused in strict mode with a toast, ignored when Shield is off or the minutes are out of range.
 JVM tests: `RemotePauseTest` (4).
+
+## 0.1.3: a key tag toggles strict mode
+
+With Shield closed, a paired key tag turns strict mode on (PIN, uninstall protection and
+accessibility needed; blocking turns on and a pause ends) or off. A missing piece opens the Strict
+tab with one note and its button (`32`/`33-settings-strict-tag-missing-*.png`, 0 misses). The answer
+shows on a native screen in the block screen's look, about 1.65 s, light and dark, tap to dismiss
+(`screenshots/0.1.3/phone/*-strip.png`, recorded from a local build where Settings → Block screen
+played these screens). JVM tests: `KeyToggleTest` (6).

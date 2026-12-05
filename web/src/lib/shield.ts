@@ -65,6 +65,8 @@ export type ScanOp = { op: 'pair'; name: string } | { op: 'unlock' };
 
 export interface ShieldPlugin {
     status(): Promise<Status>;
+    /** Where a key tag tapped with Shield closed sent it, once (strict mode couldn't turn on: what's missing) */
+    takeLaunch(): Promise<{ tab?: string; missing?: string }>;
     /** Every day kept: { "2026-12-05": { instagram: { b, ms, o } } } and today's key */
     stats(): Promise<{ days: Record<string, Partial<Record<PlatformKey, DayCounts>>>; today: string }>;
     /** Rejects 'pin' (strict mode: type the PIN) or 'strict' (it would loosen) */

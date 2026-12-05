@@ -52,6 +52,17 @@ import casa.mignon.shield.ui.Spring
  * the final picture, nothing moving, faded in and out by hand, held as long.
  */
 class BlockOverlay(private val context: Context, private val windowType: Int = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
+    /**
+     * What a screen shows besides its words: the shape it morphs from and to, the glyph in it, when
+     * it starts going (ms) and, with animations removed, how long the still picture stays.
+     */
+    data class Look(val from: KitShape, val to: KitShape, val glyph: Int, val fadeOutAt: Long, val stillMs: Long) {
+        companion object {
+            /** A feed blocked: cookie into clover (a lobe pointing back), Shield's glyph, about 2.6 s */
+            val BLOCK = Look(KitShape.COOKIE, KitShape.CLOVER, R.drawable.ic_shield_glyph, 2250L, 2400L)
+        }
+    }
+
     private val wm = context.getSystemService(WindowManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private var root: FrameLayout? = null
@@ -67,17 +78,17 @@ class BlockOverlay(private val context: Context, private val windowType: Int = W
     private var now = 0f
     private var dismissAt = -1f
     private val stop = Runnable { remove() }
+    private var look = Look.BLOCK
+    private var shownGlyph = 0
+    /** Called once the window is gone (KeyActivity finishes then) */
+    private var onGone: (() -> Unit)? = null
 
     private fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, context.resources.displayMetrics)
 
     private fun build(): FrameLayout {
         root?.let { return it }
         drift = DriftShapesView(context)
-        shape = MorphShapeView(context).apply {
-            from = KitShape.COOKIE
-            to = KitShape.CLOVER
-            glyph = context.getDrawable(R.drawable.ic_shield_glyph)?.mutate()
-        }
+        shape = MorphShapeView(context)
         title = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
             typeface = KitFont.of(context, 500)
@@ -96,6 +107,8 @@ class BlockOverlay(private val context: Context, private val windowType: Int = W
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             clipChildren = false
+            // Words that wrap ("This tag isn't one of your keys.") keep the screen's 24 dp margins
+            setPadding(dp(24f).toInt(), 0, dp(24f).toInt(), 0)
             addView(shape, LinearLayout.LayoutParams(side, side))
             addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(24f).toInt() })
             addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f).toInt() })
@@ -116,12 +129,27 @@ class BlockOverlay(private val context: Context, private val windowType: Int = W
         return r
     }
 
-    /** Shows the block screen: "Shorts blocked" over "YouTube". Shown again while it runs: the words change. */
-    fun show(text: String, appName: String) {
+    /**
+     * Shows the screen: "Shorts blocked" over "YouTube" (or a key tag's "Strict mode on" over its
+     * name, with its [Look]). Shown again while it runs: the words change. [gone] runs once the window
+     * has gone (at once if it couldn't be shown).
+     */
+    fun show(text: String, appName: String, look: Look = Look.BLOCK, gone: (() -> Unit)? = null) {
         val r = build()
         title.text = text
         line.text = appName
-        if (attached) return
+        if (attached) {
+            if (gone != null) onGone = gone
+            return
+        }
+        this.look = look
+        onGone = gone
+        shape.from = look.from
+        shape.to = look.to
+        if (shownGlyph != look.glyph) {
+            shape.glyph = context.getDrawable(look.glyph)?.mutate()
+            shownGlyph = look.glyph
+        }
         // The phone's mode and the seed's palette now, not when the service started
         val t = Theme.of(context)
         r.setBackgroundColor(t.surface)
@@ -150,6 +178,8 @@ class BlockOverlay(private val context: Context, private val windowType: Int = W
         try {
             wm.addView(r, lp)
         } catch (e: Exception) {
+            onGone = null
+            gone?.invoke()
             return
         }
         attached = true
@@ -160,7 +190,7 @@ class BlockOverlay(private val context: Context, private val windowType: Int = W
     private fun dismiss() {
         if (!attached || dismissAt >= 0f) return
         fade?.let { it.leave(); return }
-        if (now < FADE_OUT_AT) dismissAt = now
+        if (now < look.fadeOutAt) dismissAt = now
     }
 
     /** The whole timeline on one animator, in logical milliseconds (the animator scale applies) */
@@ -184,15 +214,17 @@ class BlockOverlay(private val context: Context, private val windowType: Int = W
         val r = root ?: return
         r.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         var rootLayer = true
-        timeline = ValueAnimator.ofFloat(0f, TOTAL_MS.toFloat()).apply {
-            duration = TOTAL_MS
+        val total = look.fadeOutAt + FADE_OUT_MS
+        val fadeOutAt = look.fadeOutAt.toFloat()
+        timeline = ValueAnimator.ofFloat(0f, total.toFloat()).apply {
+            duration = total
             interpolator = null // linear: each part has its own curve below
             addUpdateListener { a ->
                 val ms = a.animatedValue as Float
                 now = ms
                 fun part(start: Float, length: Float) = ((ms - start) / length).coerceIn(0f, 1f)
                 // Going: at the set time, or earlier after a tap
-                val goAt = if (dismissAt >= 0f) dismissAt else FADE_OUT_AT.toFloat()
+                val goAt = if (dismissAt >= 0f) dismissAt else fadeOutAt
                 if (ms >= goAt + FADE_OUT_MS) return@addUpdateListener remove()
                 val going = ms >= goAt
                 val out = if (going) Ease.STANDARD.getInterpolation(part(goAt, FADE_OUT_MS.toFloat())) else 0f
@@ -227,7 +259,7 @@ class BlockOverlay(private val context: Context, private val windowType: Int = W
             start()
         }
         val scale = android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f).coerceAtLeast(0f)
-        main.postDelayed(stop, (TOTAL_MS * scale).toLong() + STOP_SLACK_MS)
+        main.postDelayed(stop, (total * scale).toLong() + STOP_SLACK_MS)
     }
 
     /** Animations removed: the final picture, a fade in and out driven by frames (animators would jump) */
@@ -244,16 +276,16 @@ class BlockOverlay(private val context: Context, private val windowType: Int = W
         drift.reveal.fill(1f)
         drift.time = 0f
         val r = root ?: return
-        fade = Fade(r).also { it.start() }
-        main.postDelayed(stop, STILL_MS + STOP_SLACK_MS)
+        fade = Fade(r, look.stillMs).also { it.start() }
+        main.postDelayed(stop, look.stillMs + STOP_SLACK_MS)
     }
 
-    /** Alpha up, held, down, then gone: STILL_MS in all; [leave] goes to the fade out at once */
-    private inner class Fade(private val v: View) : Choreographer.FrameCallback {
+    /** Alpha up, held, down, then gone: [stillMs] in all; [leave] goes to the fade out at once */
+    private inner class Fade(private val v: View, stillMs: Long) : Choreographer.FrameCallback {
         private var start = 0L
         private var done = false
         /** When the fade out starts, in ms from the start */
-        private var outAt = (STILL_MS - STILL_FADE_MS).toFloat()
+        private var outAt = (stillMs - STILL_FADE_MS).toFloat()
         private var ms = 0f
         fun start() {
             v.setLayerType(View.LAYER_TYPE_HARDWARE, null)
@@ -298,6 +330,7 @@ class BlockOverlay(private val context: Context, private val windowType: Int = W
         if (attached) {
             attached = false
             runCatching { wm.removeViewImmediate(r) }
+            onGone?.let { onGone = null; it() }
         }
     }
 
@@ -313,13 +346,10 @@ class BlockOverlay(private val context: Context, private val windowType: Int = W
         private const val DRIFT_AT = 120f
         private const val DRIFT_STAGGER = 110f
         private const val DRIFT_IN_MS = 700f
-        private const val FADE_OUT_AT = 2250L
         private const val FADE_OUT_MS = 350L
-        const val TOTAL_MS = FADE_OUT_AT + FADE_OUT_MS
         /** The shape's turn as it comes in, in degrees (to 0: a clover lobe pointing back, left) */
         private const val TURN = 40f
-        /** Animations removed: shown this long, with 200 ms fades */
-        private const val STILL_MS = 2400L
+        /** Animations removed: the still picture's fades */
         private const val STILL_FADE_MS = 200L
         /** The hard stop's margin past the timeline */
         private const val STOP_SLACK_MS = 400L

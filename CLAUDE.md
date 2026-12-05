@@ -53,12 +53,23 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
   most once per throttle window, `Engine.evaluate()` (reads the window). Effects come back: leave
   (Back, Home, a click, a tap gesture), show the wait screen, check again later. `apply()` re-reads
   `State` on every change (listeners) and sets the listened packages with `setServiceInfo`.
-- **Strict mode**: needs a PIN, at least one key tag and the accessibility service. While on: every
+- **Strict mode**: needs a PIN, at least one key tag and the accessibility service (by key tag with
+  Shield closed: uninstall protection too). While on: every
   change needs the PIN (a 5-minute session, cleared when the app goes to the background) and may only
   tighten; no pause; key tags can't be added or removed; Shield can't be turned off (Beacon's "turn
   off" is refused too); the service also listens to Settings and the installers and leaves Shield's
   App info, device admin, accessibility and uninstall screens. It ends with a paired key tag, or 24 h
   after "Lost your key?" (cancellable; settled lazily when State is read, no alarm).
+- **A key tag with Shield closed toggles strict mode** (`KeyActivity` → `Control.toggleWithKey`,
+  decided by `core/KeyToggle`): on → off; off → on (blocking on, pause ended) when the PIN,
+  uninstall protection (the device admin) and the accessibility service are there. Otherwise nothing
+  changes and Shield opens on the Strict tab (`ShieldPlugin.launch`, read once by `takeLaunch()` at
+  start and on resume) with a note saying what's missing and a button for it. The result shows on a
+  short screen in the block screen's look (`BlockOverlay.Look`: cookie into gem around a lock, into
+  flower around an open lock, into clover around a key for "This tag isn't one of your keys.";
+  about 1.65 s, tap to dismiss, light or dark) in `KeyActivity`'s own window, which then finishes.
+  Turning strict mode off never removes the device admin. Inside the app, "Turn off with a key tag"
+  (reader mode) still only turns it off.
 - **Key tags**: pairing writes one external record `casa.mignon.shield:k` holding a random 16-byte
   secret; Shield keeps the tag's UID and SHA-256 of UID + secret, never the secret. Unlocking reads
   the tag (in the app with reader mode, or with the app closed through `KeyActivity`'s
