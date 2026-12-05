@@ -171,6 +171,13 @@ class BlockOverlay(private val context: Context, private val windowType: Int = W
             gravity = Gravity.CENTER
             if (Build.VERSION.SDK_INT >= 30) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             else if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            // Over the status and navigation bars too: since Android 11 a window fits inside the system
+            // bars unless told otherwise (FLAG_LAYOUT_NO_LIMITS is ignored), and the band above it
+            // showed the app behind (often black) instead of the screen's surface
+            if (Build.VERSION.SDK_INT >= 30) {
+                fitInsetsTypes = 0
+                fitInsetsSides = 0
+            }
             setTitle("Shield")
         }
         // First frame: nothing visible yet, so adding the window never flashes
