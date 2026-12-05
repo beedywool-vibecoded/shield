@@ -37,3 +37,11 @@ tab with one note and its button (`32`/`33-settings-strict-tag-missing-*.png`, 0
 shows on a native screen in the block screen's look, about 1.65 s, light and dark, tap to dismiss
 (`screenshots/0.1.3/phone/*-strip.png`, recorded from a local build where Settings → Block screen
 played these screens). JVM tests: `KeyToggleTest` (6).
+
+## 0.1.4: one tap, one toggle
+
+Live test of 0.1.3: one physical tap reached `KeyActivity` twice, 137 ms apart (Android reads a tag
+again while it's still near), so strict mode turned on and straight back off. After a toggle, every
+key tag dispatch is now dropped for 3 s without a screen (`KeyToggle.Result.Repeat`), and a
+confirmation already showing is never restarted. JVM tests: 150 ms apart is one toggle, 3.5 s apart
+is two, an unknown tag in the window is silent, a stored time from before a reboot no longer counts.

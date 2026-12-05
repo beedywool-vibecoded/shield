@@ -78,6 +78,8 @@ class BlockOverlay(private val context: Context, private val windowType: Int = W
     private var now = 0f
     private var dismissAt = -1f
     private val stop = Runnable { remove() }
+    /** True while the window is up */
+    val showing get() = attached
     private var look = Look.BLOCK
     private var shownGlyph = 0
     /** Called once the window is gone (KeyActivity finishes then) */

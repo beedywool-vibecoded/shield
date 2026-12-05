@@ -3,6 +3,7 @@ package casa.mignon.shield
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
+import android.os.SystemClock
 import android.provider.Settings
 import casa.mignon.shield.core.KeyToggle
 import casa.mignon.shield.core.Keys
@@ -58,7 +59,9 @@ object Control {
      */
     fun toggleWithKey(c: Context, uid: String, secret: ByteArray?): KeyToggle.Result {
         State.init(c)
-        val r = KeyToggle.decide(State.strict, uid, secret, adminActive(c), serviceEnabled(c), System.currentTimeMillis())
+        val mono = SystemClock.elapsedRealtime()
+        val r = KeyToggle.decide(State.strict, uid, secret, adminActive(c), serviceEnabled(c), System.currentTimeMillis(), mono, State.lastKeyToggle)
+        if (r is KeyToggle.Result.TurnedOff || r is KeyToggle.Result.TurnedOn) State.lastKeyToggle = mono
         when (r) {
             is KeyToggle.Result.TurnedOff -> State.setStrict(r.strict)
             is KeyToggle.Result.TurnedOn -> {

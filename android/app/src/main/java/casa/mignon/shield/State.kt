@@ -18,6 +18,7 @@ object State {
     private const val CONFIG = "config"
     private const val STRICT = "strict"
     private const val PAUSED = "pausedUntil"
+    private const val KEY_TOGGLE = "lastKeyToggle"
     private const val STATS = "stats"
     private const val THEME = "theme"
 
@@ -75,6 +76,11 @@ object State {
         save(STRICT, s.toJson().toString())
         tell()
     }
+
+    /** When a key tag last toggled strict mode, in elapsedRealtime ms (KeyToggle's debounce); 0: never */
+    var lastKeyToggle: Long
+        get() = prefs?.getLong(KEY_TOGGLE, 0) ?: 0
+        set(v) { prefs?.edit()?.putLong(KEY_TOGGLE, v)?.apply() }
 
     @Synchronized
     fun setPaused(until: Long) {

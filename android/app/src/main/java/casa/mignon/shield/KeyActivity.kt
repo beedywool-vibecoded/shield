@@ -50,6 +50,8 @@ class KeyActivity : Activity() {
         when (val r = Control.toggleWithKey(this, KeyTagOps.uid(tag), KeyRecord.secretOf(bytes))) {
             is KeyToggle.Result.TurnedOn -> say(getString(R.string.strict_on_title), r.key.name, ON)
             is KeyToggle.Result.TurnedOff -> say(getString(R.string.strict_off_title), r.key.name, OFF)
+            // The same tap seen again: nothing changed, nothing to say (a screen already showing stays)
+            KeyToggle.Result.Repeat -> if (screen?.showing != true) done()
             KeyToggle.Result.Unknown -> say(getString(R.string.key_unknown), getString(R.string.app_name), UNKNOWN)
             is KeyToggle.Result.NotReady -> {
                 // Shield's Strict tab, with one line saying what's missing (ShieldPlugin.takeLaunch)
@@ -62,6 +64,8 @@ class KeyActivity : Activity() {
 
     /** The screen in this activity's own window (drawn over whatever is in front), then finish */
     private fun say(title: String, line: String, look: BlockOverlay.Look) {
+        // Already on screen: it plays to its end, never restarts
+        if (screen?.showing == true) return
         val s = screen ?: BlockOverlay(this, WindowManager.LayoutParams.TYPE_APPLICATION).also { screen = it }
         // After the window is attached: an application window needs the activity's token
         window.decorView.post { s.show(title, line, look) { done() } }

@@ -68,6 +68,10 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
   short screen in the block screen's look (`BlockOverlay.Look`: cookie into gem around a lock, into
   flower around an open lock, into clover around a key for "This tag isn't one of your keys.";
   about 1.65 s, tap to dismiss, light or dark) in `KeyActivity`'s own window, which then finishes.
+  One tap often reaches `KeyActivity` two or more times (~140 ms apart: Android reads the tag again
+  while it's near), so after a toggle every key tag dispatch is dropped silently for 3 s
+  (`KeyToggle.DEBOUNCE_MS`, `State.lastKeyToggle` in elapsedRealtime, a time from before a reboot
+  doesn't count), and a screen already showing plays on, never restarts.
   Turning strict mode off never removes the device admin. Inside the app, "Turn off with a key tag"
   (reader mode) still only turns it off.
 - **Key tags**: pairing writes one external record `casa.mignon.shield:k` holding a random 16-byte

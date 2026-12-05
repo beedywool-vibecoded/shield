@@ -17,9 +17,23 @@ object KeyToggle {
         data class TurnedOff(val strict: Strict, val key: KeyTag) : Result()
         data class TurnedOn(val strict: Strict, val key: KeyTag) : Result()
         data class NotReady(val missing: Missing) : Result()
+        /** Within [DEBOUNCE_MS] of the last toggle: the same tap seen again (Android re-reads a tag
+         *  still near the phone, ~140 ms apart), dropped without a word */
+        data object Repeat : Result()
     }
 
-    fun decide(s: Strict, uid: String, secret: ByteArray?, adminActive: Boolean, serviceOn: Boolean, now: Long): Result {
+    /** After a toggle, every key tag dispatch is ignored this long */
+    const val DEBOUNCE_MS = 3000L
+
+    /**
+     * `mono` and `lastToggle`: elapsedRealtime ms (lastToggle 0: never). A lastToggle after `mono`
+     * is from before a reboot: no longer counts.
+     */
+    fun decide(
+        s: Strict, uid: String, secret: ByteArray?, adminActive: Boolean, serviceOn: Boolean, now: Long,
+        mono: Long = 0, lastToggle: Long = 0,
+    ): Result {
+        if (lastToggle > 0 && lastToggle <= mono && mono - lastToggle < DEBOUNCE_MS) return Result.Repeat
         val key = Keys.match(s.keys, uid, secret) ?: return Result.Unknown
         if (s.on) return Result.TurnedOff(s.copy(on = false, since = 0, emergencyAt = 0, fails = 0, waitUntil = 0), key)
         val missing = when {

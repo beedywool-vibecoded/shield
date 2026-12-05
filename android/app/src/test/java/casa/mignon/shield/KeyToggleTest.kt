@@ -69,4 +69,43 @@ class KeyToggleTest {
         assertEquals(Result.Unknown, tap(ready.copy(on = true), sec = Keys.newSecret()))
         assertEquals(Result.Unknown, tap(Strict(), id = uid))
     }
+
+    /** What Control.toggleWithKey does: decide, and remember the time of a toggle */
+    private class Phone(var strict: Strict) {
+        var last = 0L
+        fun tap(at: Long, secret: ByteArray, uid: String): Result {
+            val r = KeyToggle.decide(strict, uid, secret, adminActive = true, serviceOn = true, now = at, mono = at, lastToggle = last)
+            when (r) {
+                is Result.TurnedOn -> { strict = r.strict; last = at }
+                is Result.TurnedOff -> { strict = r.strict; last = at }
+                else -> {}
+            }
+            return r
+        }
+    }
+
+    @Test fun oneTapSeenTwiceIsOneToggle() {
+        // Live: one tap reached KeyActivity twice, 137 ms apart; it flipped on and straight back off
+        val p = Phone(ready)
+        assertTrue(p.tap(100_000, secret, uid) is Result.TurnedOn)
+        assertEquals(Result.Repeat, p.tap(100_150, secret, uid))
+        assertEquals(Result.Repeat, p.tap(102_900, secret, uid))
+        assertTrue(p.strict.on)
+    }
+
+    @Test fun twoTapsFarEnoughApartAreTwoToggles() {
+        val p = Phone(ready)
+        assertTrue(p.tap(100_000, secret, uid) is Result.TurnedOn)
+        assertTrue(p.tap(103_500, secret, uid) is Result.TurnedOff)
+        assertFalse(p.strict.on)
+    }
+
+    @Test fun theWindowCoversEveryTagAndForgetsAReboot() {
+        val p = Phone(ready)
+        p.tap(100_000, secret, uid)
+        // Any tag in the window, even an unknown one: silent
+        assertEquals(Result.Repeat, p.tap(101_000, Keys.newSecret(), "04:00:00:01"))
+        // After a reboot elapsedRealtime starts again below the stored time: it no longer counts
+        assertTrue(p.tap(500, secret, uid) is Result.TurnedOff)
+    }
 }
