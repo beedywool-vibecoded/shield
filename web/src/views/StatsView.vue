@@ -111,7 +111,7 @@ function appLine(k: (typeof PLATFORMS)[number]['key']) {
                     </div>
                     <SkeletonBlock v-if="!sum" kind="rows" :count="5" />
                     <div v-else class="linked">
-                        <div v-for="p in PLATFORMS" :key="p.key" class="app-row">
+                        <div v-for="p in PLATFORMS" :key="p.key" class="list-row">
                             <Icon :name="p.icon" :size="20" />
                             <div class="grow">
                                 <div>{{ p.app }}</div>
@@ -151,18 +151,5 @@ function appLine(k: (typeof PLATFORMS)[number]['key']) {
 .foot {
     margin: 0;
     padding-top: 12px;
-}
-.app-row {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    min-height: 64px;
-    padding: 8px 14px;
-    border-radius: var(--row-radius);
-    background: var(--sch);
-    color: var(--on-sv);
-}
-.app-row .grow > :first-child {
-    color: var(--on-surface);
 }
 </style>

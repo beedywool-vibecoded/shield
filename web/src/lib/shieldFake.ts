@@ -237,6 +237,8 @@ export class FakeShield extends WebPlugin implements ShieldPlugin {
         this.s.nfc.enabled = true;
         this.save();
     }
+    /** The block screen is native: the browser has nothing to show */
+    async showBlockScreen() {}
     async setTheme() {}
     async saveFile(o: { name: string; text: string }) {
         const a = document.createElement('a');

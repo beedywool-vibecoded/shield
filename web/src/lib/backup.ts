@@ -41,7 +41,7 @@ export function parseBackup(text: string): Backup {
         apps: Object.fromEntries(
             PLATFORMS.map((p) => {
                 const a = isObj(apps[p.key]) ? (apps[p.key] as Record<string, unknown>) : {};
-                return [p.key, { on: a.on !== false, minutes: num(a.minutes, 0, 0, MAX_MINUTES) }];
+                return [p.key, { on: a.on !== false, minutes: num(a.minutes, 0, 0, MAX_MINUTES), all: a.all === true }];
             })
         ) as Config['apps'],
         schedule: {

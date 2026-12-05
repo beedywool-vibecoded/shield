@@ -1,10 +1,12 @@
 // Screenshots of every page and dialog, from the built web app in Chromium with the fake bridge
 // (web/src/lib/shieldFake.ts) standing in for the phone. One browser, one page at a time.
 //   cd web && npm run build && npx vite preview --port 4173 &
-//   PW_MODULES=<a node_modules with playwright-core> node tools/screenshots.mjs http://localhost:4173 screenshots/0.1.0/all
+//   PW_MODULES=<a node_modules with playwright-core> node tools/screenshots.mjs http://localhost:4173 screenshots/0.1.1/all
+// Each shot is also measured (tools/spacing.mjs): misses are printed, every check goes to <out>/spacing.json.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromiumPath, loadChromium } from '../node_modules/@beedywool/kit/tools/browser.mjs';
+import { spacing } from './spacing.mjs';
 
 const BASE = process.argv[2] ?? 'http://localhost:4173';
 const OUT = process.argv[3] ?? 'screenshots/all';
@@ -19,7 +21,7 @@ const apps = (minutes = {}) =>
     Object.fromEntries(
         ['instagram', 'youtube', 'tiktok', 'facebook', 'snapchat'].map((k) => [
             k,
-            { on: k !== 'snapchat', minutes: minutes[k] ?? 0 },
+            { on: k !== 'snapchat', minutes: minutes[k] ?? 0, all: k === 'tiktok' },
         ])
     );
 const CONFIG = {
@@ -63,6 +65,8 @@ async function shot(p, name, full = true) {
     const file = join(OUT, `${String(n).padStart(2, '0')}-${name}.png`);
     await p.screenshot({ path: file, fullPage: full });
     console.log(file);
+    // Every shot is measured too (tools/spacing.mjs): paddings, gaps, rows against design.md
+    await spacing(p, `${String(n).padStart(2, '0')}-${name}`, OUT);
 }
 /** Logs the corners and gaps of every visible linked list's rows (20 20 6 6, 6, 6 6 20 20; 2 px apart). */
 async function corners(p, label) {

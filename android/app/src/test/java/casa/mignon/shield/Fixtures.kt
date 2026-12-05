@@ -96,6 +96,73 @@ object Fx {
         ),
     )
 
+    // From the owner's phone (Instagram 457, Spanish), stripped to the nodes the detector reads:
+    // scratch dumps ig_search_reel.xml, ig_home.xml, ig_p2.xml (a 1080 × 2364 screen).
+
+    /** A reel opened from the Search grid: a back bar titled "Explorar", no tab bar. */
+    fun igSearchReel(author: String = "forrtnite") = F(
+        bounds = box(0, 0, W, 2364),
+        kids = listOf(
+            F(id = IG + "clips_viewer_container", bounds = box(0, 159, W, 2154), kids = listOf(
+                F(id = IG + "clips_viewer_view_pager", cls = "androidx.viewpager.widget.ViewPager", bounds = box(0, 159, W, 2154), kids = listOf(
+                    F(id = IG + "clips_media_component", desc = "Reel de $author. Toca dos veces para reproducirlo o pausarlo.", bounds = box(0, 159, W, 2154)),
+                    F(id = IG + "clips_viewer_video_layout", bounds = box(0, 317, W, 1714)),
+                    F(id = IG + "clips_author_username", cls = "android.widget.Button", text = author, desc = author, bounds = box(150, 1910, 330, 1955), clickable = true),
+                )),
+            )),
+            F(id = IG + "clips_viewer_action_bar", bounds = box(0, 159, W, 299), kids = listOf(
+                F(id = IG + "clips_viewer_action_bar_title", cls = "android.widget.Button", text = "Explorar", bounds = box(160, 159, 1060, 299), clickable = true),
+            )),
+            F(id = IG + "comment_composer_text_view", cls = "android.widget.Button", text = "Agrega un comentario…", bounds = box(40, 2174, 1040, 2294), clickable = true),
+        ),
+    )
+
+    private fun igTabsEs(selected: String) = F(
+        id = IG + "tab_bar", bounds = box(0, 2184, W, 2304),
+        kids = listOf(
+            F(id = IG + "feed_tab", desc = "Inicio", bounds = box(0, 2184, 216, 2304), clickable = true, selected = selected == "feed"),
+            F(id = IG + "clips_tab", desc = "Reels", bounds = box(216, 2184, 432, 2304), clickable = true, selected = selected == "clips"),
+            F(id = IG + "direct_tab", desc = "Mensaje", bounds = box(432, 2184, 648, 2304), clickable = true, selected = selected == "direct"),
+            F(id = IG + "search_tab", desc = "Buscar y explorar", bounds = box(648, 2184, 864, 2304), clickable = true, selected = selected == "search"),
+            F(id = IG + "profile_tab", desc = "Perfil", bounds = box(864, 2184, W, 2304), clickable = true, selected = selected == "profile"),
+        ),
+    )
+
+    /** The home feed, Inicio selected. */
+    fun igHomeEs() = F(
+        bounds = box(0, 0, W, 2364),
+        kids = listOf(
+            F(id = IG + "swipeable_tab_view_pager", cls = "androidx.viewpager.widget.ViewPager", bounds = box(0, 159, W, 2184), kids = listOf(
+                F(id = IG + "main_feed_action_bar", bounds = box(0, 159, W, 299)),
+            )),
+            igTabsEs("feed"),
+        ),
+    )
+
+    /** A profile (ig_p2), Perfil selected. */
+    fun igProfileEs() = F(
+        bounds = box(0, 0, W, 2364),
+        kids = listOf(
+            F(id = IG + "profile_action_bar", bounds = box(0, 159, W, 299), kids = listOf(
+                F(id = IG + "action_bar_title", text = "  beedywool", bounds = box(357, 159, 697, 299)),
+            )),
+            igTabsEs("profile"),
+        ),
+    )
+
+    /** The Reels tab: the viewer with the tab bar, Reels selected (no back bar title). */
+    fun igReelsTabEs(author: String = "someone") = F(
+        bounds = box(0, 0, W, 2364),
+        kids = listOf(
+            F(id = IG + "clips_viewer_container", bounds = box(0, 159, W, 2184), kids = listOf(
+                F(id = IG + "clips_viewer_view_pager", cls = "androidx.viewpager.widget.ViewPager", bounds = box(0, 159, W, 2184), kids = listOf(
+                    F(id = IG + "clips_author_username", text = author, bounds = box(150, 1910, 330, 1955), clickable = true),
+                )),
+            )),
+            igTabsEs("clips"),
+        ),
+    )
+
     fun igChat() = F(
         kids = listOf(
             F(id = IG + "direct_inbox_action_bar", bounds = box(0, 0, W, 150)),

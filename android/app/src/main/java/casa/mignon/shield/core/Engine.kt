@@ -153,7 +153,7 @@ class Engine(
                 }
             }
         }
-        if (e.type == EventType.SCROLLED) det.onScroll(now, e.scrollDy, e.sourceHeight, e.fromIndex)
+        if (e.type == EventType.SCROLLED) det.onScroll(now, e.scrollDy, e.sourceHeight, e.fromIndex, e.cls)
         val c = config
         val counting = c.enabled && c.rule(p).on
         return Noted(effects, counting && (e.type != EventType.SCROLLED || det.wantsScroll))
@@ -181,7 +181,9 @@ class Engine(
         val c = config
         if (!c.enabled || !c.rule(p).on) { closeUsage(now); return emptyList() }
         val det = detectors.getValue(p)
-        val v = det.detect(roots(), now)
+        val seen = det.detect(roots(), now)
+        // "Block everything": a video opened on purpose is left like the feed
+        val v = if (seen.seen == Seen.ALLOWED && seen.act != null && p.opens && c.rule(p).all) seen.copy(seen = Seen.SHORT, why = "${seen.why}, everything blocked") else seen
         if (v.seen == Seen.SHORT) countUsage(p, now) else closeUsage(now)
         val day = clock.day(now)
         val b = Policy.blocking(c, p, now, clock.minuteOfWeek(now), pausedUntil, stats.peek(day, p).shortMs)

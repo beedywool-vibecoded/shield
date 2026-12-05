@@ -34,6 +34,16 @@ class StrictTest {
         assertNull(Policy.loosens(off, withApp(off, Platform.TIKTOK, AppRule(true, 30))))
     }
 
+    @Test fun blockEverythingMayBeTurnedOnNotOff() {
+        val feed = withApp(Config(), Platform.INSTAGRAM, AppRule(true, 0, all = false))
+        val all = withApp(Config(), Platform.INSTAGRAM, AppRule(true, 0, all = true))
+        assertNull(Policy.loosens(feed, all))
+        assertNotNull(Policy.loosens(all, feed))
+        // YouTube always blocks everything: the flag means nothing there
+        val yt = withApp(Config(), Platform.YOUTUBE, AppRule(true, 0, all = true))
+        assertNull(Policy.loosens(yt, withApp(yt, Platform.YOUTUBE, AppRule(true, 0, all = false))))
+    }
+
     @Test fun scheduleMayOnlyGrow() {
         val evenings = Schedule(always = false, from = 18 * 60, to = 23 * 60, days = setOf(1, 2, 3, 4, 5))
         val cur = Config(schedule = evenings)
@@ -113,13 +123,15 @@ class StrictTest {
     @Test fun configRoundTripAndSafeDefaults() {
         val c = Config(
             enabled = true,
-            apps = Platform.entries.associateWith { AppRule(it != Platform.SNAPCHAT, if (it == Platform.YOUTUBE) 15 else 0) },
+            apps = Platform.entries.associateWith { AppRule(it != Platform.SNAPCHAT, if (it == Platform.YOUTUBE) 15 else 0, all = it == Platform.TIKTOK) },
             schedule = Schedule(false, 600, 1200, setOf(1, 3)),
             friction = Friction(setOf("tiktok"), 20),
         )
         assertEquals(c, Config.parse(c.toJson().toString()))
         val odd = Config.parse(JSONObject("""{"apps":{"instagram":{"on":true,"minutes":9999}},"friction":{"apps":["nope"],"seconds":7}}"""))
         assertEquals(Config.MAX_MINUTES, odd.rule(Platform.INSTAGRAM).minutes)
+        // Older settings (0.1.0) have no "all": only the feed is blocked
+        assertEquals(false, odd.rule(Platform.INSTAGRAM).all)
         assertTrue(odd.friction.apps.isEmpty())
         assertEquals(10, odd.friction.seconds)
         assertEquals(Config(), Config.parse("not json"))

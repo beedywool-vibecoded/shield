@@ -22,10 +22,9 @@ class DetectorsTest {
 
     // ---------------- Instagram ----------------
 
-    @Test fun instagramReelsViewerGoesBack() {
+    @Test fun instagramReelOpenedFromAFeedPostPlays() {
         val v = InstagramDetector(r.instagram, r.single).detect(listOf(Fx.igReelsViewer()), 1000)
-        assertEquals(Seen.SHORT, v.seen)
-        assertEquals(Act.Back, v.act)
+        assertEquals(Seen.ALLOWED, v.seen)
     }
 
     @Test fun instagramReelsTabOpensMessages() {
@@ -52,19 +51,50 @@ class DetectorsTest {
         assertEquals(Act.Back, v.act)
     }
 
-    @Test fun instagramReelFromALinkPlaysOnceThenASwipeBlocks() {
+    @Test fun instagramReelFromSearchPlaysThenASwipeOfThePagerBlocks() {
         val d = InstagramDetector(r.instagram, r.single)
-        d.onWindow(1000, "com.instagram.urlhandlers.clips.ClipsUrlHandlerActivity")
-        assertEquals(Seen.ALLOWED, d.detect(listOf(Fx.igReelsViewer("dave")), 2000).seen)
+        assertEquals(Seen.ALLOWED, d.detect(listOf(Fx.igSearchReel()), 1000).seen)
         assertTrue(d.wantsScroll)
-        d.onScroll(2500, 400, 2250, 0) // 400 px of 2250 = 17 % of the pager
-        assertEquals(Seen.SHORT, d.detect(listOf(Fx.igReelsViewer("dave")), 2600).seen)
+        // The comments list scrolling is not a swipe
+        d.onScroll(1200, 900, 1500, 0, "androidx.recyclerview.widget.RecyclerView")
+        assertEquals(Seen.ALLOWED, d.detect(listOf(Fx.igSearchReel()), 1300).seen)
+        // The reels pager moves 400 px of 1995 (20 %): the next reel, even by the same author
+        d.onScroll(2500, 400, 1995, 0, "androidx.viewpager.widget.ViewPager")
+        val v = d.detect(listOf(Fx.igSearchReel()), 2600)
+        assertEquals(Seen.SHORT, v.seen)
+        assertEquals(Act.Back, v.act)
     }
 
-    @Test fun instagramLinkArmingExpires() {
+    @Test fun instagramReelFromSearchBlocksWhenThePagerIndexChanges() {
         val d = InstagramDetector(r.instagram, r.single)
-        d.onWindow(1000, "com.instagram.urlhandlers.media.MediaUrlHandlerActivity")
-        assertEquals(Seen.SHORT, d.detect(listOf(Fx.igReelsViewer()), 7000).seen)
+        assertEquals(Seen.ALLOWED, d.detect(listOf(Fx.igSearchReel()), 1000).seen)
+        d.onScroll(1100, 0, 1995, 3, "androidx.viewpager.widget.ViewPager")
+        d.onScroll(2000, 0, 1995, 4, "androidx.viewpager.widget.ViewPager")
+        assertEquals(Seen.SHORT, d.detect(listOf(Fx.igSearchReel()), 2100).seen)
+    }
+
+    @Test fun instagramReelFromSearchBlocksWhenTheAuthorChanges() {
+        val d = InstagramDetector(r.instagram, r.single)
+        assertEquals(Seen.ALLOWED, d.detect(listOf(Fx.igSearchReel("forrtnite")), 1000).seen)
+        assertEquals(Seen.SHORT, d.detect(listOf(Fx.igSearchReel("someone_else")), 4000).seen)
+    }
+
+    @Test fun instagramAfterABlockTheNextReelOpenedPlays() {
+        val d = InstagramDetector(r.instagram, r.single)
+        d.detect(listOf(Fx.igSearchReel("a")), 1000)
+        assertEquals(Seen.SHORT, d.detect(listOf(Fx.igSearchReel("b")), 4000).seen)
+        // Back on the Search grid, then another reel tapped at once
+        assertEquals(Seen.NONE, d.detect(listOf(Fx.igHomeEs()), 4900).seen)
+        assertEquals(Seen.ALLOWED, d.detect(listOf(Fx.igSearchReel("c")), 5200).seen)
+    }
+
+    @Test fun instagramReelsTabFromThePhoneIsBlocked() {
+        val d = InstagramDetector(r.instagram, r.single)
+        val v = d.detect(listOf(Fx.igReelsTabEs()), 1000)
+        assertEquals(Seen.SHORT, v.seen)
+        assertEquals("com.instagram.android:id/direct_tab", (v.act as Act.Click).node.id)
+        assertEquals(Seen.NONE, d.detect(listOf(Fx.igHomeEs()), 2000).seen)
+        assertEquals(Seen.NONE, d.detect(listOf(Fx.igProfileEs()), 3000).seen)
     }
 
     // ---------------- YouTube ----------------
@@ -108,8 +138,8 @@ class DetectorsTest {
     @Test fun tiktokVideoFromAProfilePlaysThenASwipeGoesBack() {
         val d = TikTokDetector(r.tiktok, r.single)
         assertEquals(Seen.ALLOWED, d.detect(listOf(Fx.ttProfileVideo()), 1000).seen)
-        d.onScroll(1200, 0, 2400, 0)
-        d.onScroll(1300, 0, 2400, 1) // the pager moved to the next item
+        d.onScroll(1200, 0, 2400, 0, null)
+        d.onScroll(1300, 0, 2400, 1, null) // the pager moved to the next item
         val v = d.detect(listOf(Fx.ttProfileVideo()), 1400)
         assertEquals(Seen.SHORT, v.seen)
         assertEquals(Act.Back, v.act)

@@ -11,54 +11,44 @@ interface Detector {
     fun detect(roots: List<Node>, now: Long): Verdict
     /** A window of the app changed: its class name (Instagram's link activities arm one reel). */
     fun onWindow(now: Long, cls: String?) {}
-    /** A full-screen pager scrolled (feeds the one-reel allowance). */
-    fun onScroll(now: Long, dy: Int, height: Int, fromIndex: Int) {}
+    /** A full-screen pager scrolled (feeds the one-reel allowance); `cls` is the scrolled view's class. */
+    fun onScroll(now: Long, dy: Int, height: Int, fromIndex: Int, cls: String?) {}
     /** Whether a scroll event's source height is needed (an allowance is active). */
     val wantsScroll: Boolean get() = false
     fun reset() {}
 }
 
 class InstagramDetector(private val r: InstagramRules, single: SingleRules) : Detector {
-    private val link = SingleAllow(single)
-    private val dm = SingleAllow(single)
-    private val dmGrace = single.dmGraceMs
-    private var composerSeen = 0L
+    // A reel opened on purpose (from Search or Explore, a profile, a post, a chat, a link) plays; the
+    // first swipe to another one goes Back. The Reels tab itself is always blocked.
+    private val one = SingleAllow(single)
 
-    override val wantsScroll get() = link.active
+    override val wantsScroll get() = one.active
 
-    override fun onWindow(now: Long, cls: String?) {
-        if (cls != null && cls in r.linkActivities) link.arm(now)
+    override fun onScroll(now: Long, dy: Int, height: Int, fromIndex: Int, cls: String?) {
+        // Only the reels pager counts: the comments list or a caption scrolling is not a swipe
+        if (cls != null && r.pagerClass in cls) one.onScroll(dy, height, fromIndex)
     }
 
-    override fun onScroll(now: Long, dy: Int, height: Int, fromIndex: Int) = link.onScroll(dy, height, fromIndex)
-
-    override fun reset() { link.reset(); dm.reset(); composerSeen = 0 }
+    override fun reset() = one.reset()
 
     override fun detect(roots: List<Node>, now: Long): Verdict {
         val root = roots.firstOrNull() ?: return Verdict.NONE
-        val viewer = firstCovering(root, r.viewer)
         // The Reels tab of the bottom bar: Back would close the app, so open the messages tab
         val tab = firstVisible(root, r.reelsTab)
         if (tab != null && tab.selected) {
+            one.reset()
             val dmTab = firstVisible(root, r.dmTab)?.let { clickTarget(it) }
             return Verdict(Seen.SHORT, if (dmTab != null) Act.Click(dmTab) else Act.Back, "reels tab")
         }
-        if (viewer == null) {
-            link.onAbsent(now); dm.onAbsent(now)
+        if (firstCovering(root, r.viewer) == null) {
+            // Left the viewer: once blocked, the next reel opened starts afresh
+            if (one.spent) one.reset() else one.onAbsent(now)
             return Verdict.NONE
         }
         val author = firstVisible(root, r.author)?.text?.trim()?.ifEmpty { null }
-        // A reel opened from a chat has the reply box: allowed while its author stays the same
-        val composer = firstVisible(root, r.dmComposer) != null
-        if (composer) composerSeen = now
-        if (composer || (dm.active && now - composerSeen <= dmGrace)) {
-            if (!dm.active) dm.arm(now)
-            return if (dm.onPlayer(now, author)) Verdict.allowed("reel from a chat") else Verdict(Seen.SHORT, Act.Back, "swiped after a chat reel")
-        }
-        dm.reset()
-        // A reel opened from a link plays; a swipe blocks
-        if (link.onPlayer(now, author)) return Verdict.allowed("reel from a link")
-        return Verdict(Seen.SHORT, Act.Back, if (link.spent) "swiped after a link reel" else "reels viewer")
+        return if (one.onPlayer(now, author, autoArm = true)) Verdict.allowed("reel opened on purpose", Act.Back)
+        else Verdict(Seen.SHORT, Act.Back, "swiped to another reel")
     }
 }
 
@@ -109,7 +99,7 @@ class TikTokDetector(private val r: TikTokRules, single: SingleRules) : Detector
     private val other = SingleAllow(single, graceMs = 0)
     override val wantsScroll get() = other.active
 
-    override fun onScroll(now: Long, dy: Int, height: Int, fromIndex: Int) = other.onScroll(dy, height, fromIndex)
+    override fun onScroll(now: Long, dy: Int, height: Int, fromIndex: Int, cls: String?) = other.onScroll(dy, height, fromIndex)
     override fun reset() { dm.reset(); other.reset() }
 
     private class Tab(val name: String, val node: Node, val top: Boolean, val selected: Boolean)
@@ -156,7 +146,7 @@ class TikTokDetector(private val r: TikTokRules, single: SingleRules) : Detector
         // A video sent in a chat: allowed until the author changes (a swipe)
         if (dmMarker) {
             if (!dm.active) dm.arm(now)
-            return if (dm.onPlayer(now, handle)) Verdict.allowed("video from a chat") else Verdict(Seen.SHORT, leave, "swiped after a chat video")
+            return if (dm.onPlayer(now, handle)) Verdict.allowed("video from a chat", leave) else Verdict(Seen.SHORT, leave, "swiped after a chat video")
         }
         dm.reset()
         val top = tabs.firstOrNull { it.top && it.selected }?.name
@@ -169,7 +159,7 @@ class TikTokDetector(private val r: TikTokRules, single: SingleRules) : Detector
         }
         if (top != null && top in r.allowedTopTabs) return Verdict.allowed("allowed tab $top")
         // A video opened from a profile or a search: it plays, a swipe leaves it
-        return if (other.onPlayer(now, handle, autoArm = true)) Verdict.allowed("single video")
+        return if (other.onPlayer(now, handle, autoArm = true)) Verdict.allowed("single video", Act.Back)
         else Verdict(Seen.SHORT, Act.Back, "swiped a single video")
     }
 
@@ -200,7 +190,7 @@ class FacebookDetector(private val r: FacebookRules, single: SingleRules) : Dete
     override val walks get() = true
     private val sent = SingleAllow(single)
     override val wantsScroll get() = sent.active
-    override fun onScroll(now: Long, dy: Int, height: Int, fromIndex: Int) = sent.onScroll(dy, height, fromIndex)
+    override fun onScroll(now: Long, dy: Int, height: Int, fromIndex: Int, cls: String?) = sent.onScroll(dy, height, fromIndex)
     override fun reset() = sent.reset()
 
     private class Tab(val label: String, val node: Node, val selected: Boolean)
@@ -274,7 +264,7 @@ class FacebookDetector(private val r: FacebookRules, single: SingleRules) : Dete
             if (chat) sent.arm(now) else sent.onAbsent(now)
             return Verdict.NONE
         }
-        if (sent.onPlayer(now, author)) return Verdict.allowed("reel from a chat")
+        if (sent.onPlayer(now, author)) return Verdict.allowed("reel from a chat", Act.Back)
         return Verdict(Seen.SHORT, Act.Back, if (sent.spent) "swiped after a chat reel" else "reel player")
     }
 

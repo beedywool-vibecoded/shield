@@ -122,66 +122,69 @@ function setSeconds(n: number) {
                         <Icon name="clock" />
                         <h2>When</h2>
                     </div>
-                    <div class="segmented" role="radiogroup" aria-label="When to block">
-                        <button
-                            type="button"
-                            role="radio"
-                            class="st"
-                            :class="{ on: always }"
-                            :aria-checked="always"
-                            @click="setAlways(true)"
-                        >
-                            Always
-                        </button>
-                        <button
-                            type="button"
-                            role="radio"
-                            class="st"
-                            :class="{ on: !always }"
-                            :aria-checked="!always"
-                            :disabled="strict && always"
-                            @click="setAlways(false)"
-                        >
-                            Set hours
-                        </button>
-                    </div>
-                    <M3Reveal :show="!always">
-                        <div class="hours">
-                            <div class="times">
-                                <label class="tf">
-                                    <span class="lbl">From</span>
-                                    <input
-                                        type="time"
-                                        :value="toClock(cfg.schedule.from)"
-                                        @change="setTime('from', ($event.target as HTMLInputElement).value)"
-                                    />
-                                </label>
-                                <label class="tf">
-                                    <span class="lbl">To</span>
-                                    <input
-                                        type="time"
-                                        :value="toClock(cfg.schedule.to)"
-                                        @change="setTime('to', ($event.target as HTMLInputElement).value)"
-                                    />
-                                </label>
-                            </div>
-                            <div class="days" role="group" aria-label="Days">
-                                <button
-                                    v-for="(name, i) in DAY_NAMES"
-                                    :key="name"
-                                    type="button"
-                                    class="chip tap48 st"
-                                    :class="{ 'chip-outline': !cfg.schedule.days.includes(i + 1) }"
-                                    :aria-pressed="cfg.schedule.days.includes(i + 1)"
-                                    :disabled="dayForbidden(i + 1)"
-                                    @click="toggleDay(i + 1)"
-                                >
-                                    {{ name }}
-                                </button>
-                            </div>
-                            <p class="muted small">Hours past midnight belong to the day they start.</p>
+                    <!-- One block: the hours fold in under the choice (their own 16 px), and leave no gap shut -->
+                    <div class="when">
+                        <div class="segmented" role="radiogroup" aria-label="When to block">
+                            <button
+                                type="button"
+                                role="radio"
+                                class="st"
+                                :class="{ on: always }"
+                                :aria-checked="always"
+                                @click="setAlways(true)"
+                            >
+                                Always
+                            </button>
+                            <button
+                                type="button"
+                                role="radio"
+                                class="st"
+                                :class="{ on: !always }"
+                                :aria-checked="!always"
+                                :disabled="strict && always"
+                                @click="setAlways(false)"
+                            >
+                                Set hours
+                            </button>
                         </div>
-                    </M3Reveal>
+                        <M3Reveal :show="!always">
+                            <div class="hours">
+                                <div class="times">
+                                    <label class="tf">
+                                        <span class="lbl">From</span>
+                                        <input
+                                            type="time"
+                                            :value="toClock(cfg.schedule.from)"
+                                            @change="setTime('from', ($event.target as HTMLInputElement).value)"
+                                        />
+                                    </label>
+                                    <label class="tf">
+                                        <span class="lbl">To</span>
+                                        <input
+                                            type="time"
+                                            :value="toClock(cfg.schedule.to)"
+                                            @change="setTime('to', ($event.target as HTMLInputElement).value)"
+                                        />
+                                    </label>
+                                </div>
+                                <div class="days" role="group" aria-label="Days">
+                                    <button
+                                        v-for="(name, i) in DAY_NAMES"
+                                        :key="name"
+                                        type="button"
+                                        class="chip tap48 st"
+                                        :class="{ 'chip-outline': !cfg.schedule.days.includes(i + 1) }"
+                                        :aria-pressed="cfg.schedule.days.includes(i + 1)"
+                                        :disabled="dayForbidden(i + 1)"
+                                        @click="toggleDay(i + 1)"
+                                    >
+                                        {{ name }}
+                                    </button>
+                                </div>
+                                <p class="muted small">Hours past midnight belong to the day they start.</p>
+                            </div>
+                        </M3Reveal>
+                    </div>
                 </section>
 
                 <section class="card stack">
@@ -228,6 +231,15 @@ function setSeconds(n: number) {
 <style scoped>
 .lead {
     margin: 0;
+}
+/* "Wait" is one word: its row keeps the choice beside it, on a phone too (the kit's 240 px basis would
+   push it under) */
+.wait > .grow {
+    flex-basis: auto;
+}
+.when {
+    display: flex;
+    flex-direction: column;
 }
 .hours {
     display: flex;

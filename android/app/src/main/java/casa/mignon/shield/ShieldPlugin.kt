@@ -316,6 +316,34 @@ class ShieldPlugin : Plugin() {
         call.resolve()
     }
 
+    // ---- The block screen's preview ----
+
+    private var previewOverlay: casa.mignon.shield.service.BlockOverlay? = null
+
+    /**
+     * Shows the block screen over Shield (Settings → Block screen), the real one: from the service's
+     * overlay when accessibility is on, else from an application window of Shield's own activity.
+     */
+    @PluginMethod
+    fun showBlockScreen(call: PluginCall) {
+        val p = Platform.of(call.getString("app") ?: "") ?: Platform.YOUTUBE
+        val act = activity ?: return call.reject("Shield isn't open.", "not_ready")
+        act.runOnUiThread {
+            if (casa.mignon.shield.service.ShieldService.instance?.previewBlock(p) != true) {
+                val o = previewOverlay ?: casa.mignon.shield.service.BlockOverlay(act, android.view.WindowManager.LayoutParams.TYPE_APPLICATION)
+                    .also { previewOverlay = it }
+                o.show(p.blockedTitle, p.label)
+            }
+            call.resolve()
+        }
+    }
+
+    override fun handleOnDestroy() {
+        previewOverlay?.remove()
+        previewOverlay = null
+        super.handleOnDestroy()
+    }
+
     // ---- Files, links, updates (as Beacon) ----
 
     @PluginMethod

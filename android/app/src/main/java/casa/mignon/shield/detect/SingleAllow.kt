@@ -10,14 +10,15 @@ import kotlin.math.abs
  *   [autoArm] makes the first sight active at once (TikTok outside the feed).
  * - It is spent when the pager scrolled `scrollFrac` of its height, the item index changed, or the
  *   author changed (one change tolerated in the first `graceMs`: the author line loads late).
- * - It resets when the player hasn't been seen for `lostMs`.
+ * - It resets once the player has been gone for `lostMs` (counted from the first check that missed it,
+ *   so a video watched for a while without any event is not mistaken for a new one).
  */
 class SingleAllow(private val r: SingleRules, private val graceMs: Long = r.graceMs) {
     private var armedUntil = Long.MIN_VALUE
     var active = false
         private set
     private var openedAt = 0L
-    private var lastSeen = 0L
+    private var goneSince = 0L
     private var author: String? = null
     private var graceUsed = false
     private var dy = 0
@@ -31,22 +32,22 @@ class SingleAllow(private val r: SingleRules, private val graceMs: Long = r.grac
     }
 
     fun reset() {
-        armedUntil = Long.MIN_VALUE; active = false; openedAt = 0; lastSeen = 0; author = null
+        armedUntil = Long.MIN_VALUE; active = false; openedAt = 0; goneSince = 0; author = null
         graceUsed = false; dy = 0; index = -1; spent = false
     }
 
     private fun start(now: Long, who: String?) {
-        active = true; openedAt = now; lastSeen = now; author = who; armedUntil = Long.MIN_VALUE
+        active = true; openedAt = now; goneSince = 0; author = who; armedUntil = Long.MIN_VALUE
     }
 
     /** The player is on screen now; true while this video is allowed. */
     fun onPlayer(now: Long, who: String?, autoArm: Boolean = false): Boolean {
-        if (active && now - lastSeen > r.lostMs) reset()
+        if (active && goneSince > 0 && now - goneSince > r.lostMs) reset()
         if (!active) {
             if (now <= armedUntil || autoArm) { start(now, who); return true }
             return false
         }
-        lastSeen = now
+        goneSince = 0
         if (who != null) {
             val was = author
             if (was == null) author = who
@@ -70,6 +71,8 @@ class SingleAllow(private val r: SingleRules, private val graceMs: Long = r.grac
 
     /** The player isn't on screen: forget it once it has been gone `lostMs`. */
     fun onAbsent(now: Long) {
-        if (active && now - lastSeen > r.lostMs) reset()
+        if (!active) return
+        if (goneSince == 0L) goneSince = now
+        if (now - goneSince > r.lostMs) reset()
     }
 }

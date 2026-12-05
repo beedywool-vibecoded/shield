@@ -1,12 +1,13 @@
 package casa.mignon.shield.detect
 
 /** The five apps Shield watches. `key` is the name in the config, the stats and rules.json. */
-enum class Platform(val key: String, val label: String, val blockedTitle: String) {
-    INSTAGRAM("instagram", "Instagram", "Reels blocked"),
-    YOUTUBE("youtube", "YouTube", "Shorts blocked"),
-    TIKTOK("tiktok", "TikTok", "TikTok blocked"),
-    FACEBOOK("facebook", "Facebook", "Reels blocked"),
-    SNAPCHAT("snapchat", "Snapchat", "Spotlight blocked");
+/** `opens`: a video opened on purpose may play there (the choice "Only the feed" applies, AppRule.all). */
+enum class Platform(val key: String, val label: String, val blockedTitle: String, val opens: Boolean) {
+    INSTAGRAM("instagram", "Instagram", "Reels blocked", true),
+    YOUTUBE("youtube", "YouTube", "Shorts blocked", false),
+    TIKTOK("tiktok", "TikTok", "TikTok blocked", true),
+    FACEBOOK("facebook", "Facebook", "Reels blocked", true),
+    SNAPCHAT("snapchat", "Snapchat", "Spotlight blocked", false);
 
     companion object {
         fun of(key: String): Platform? = entries.firstOrNull { it.key == key }
@@ -28,7 +29,10 @@ sealed class Act {
 enum class Seen {
     /** No short-video surface */
     NONE,
-    /** A short video that is allowed on its own: sent in a chat, opened from a link (until a swipe) */
+    /**
+     * A short video opened on purpose (a chat, a link, a search, a profile), allowed until a swipe;
+     * the verdict's act is how to leave it when the app blocks everything (AppRule.all)
+     */
     ALLOWED,
     /** The short-video feed: counted in the daily allowance, left when blocking is on */
     SHORT,
@@ -37,6 +41,6 @@ enum class Seen {
 data class Verdict(val seen: Seen, val act: Act? = null, val why: String = "") {
     companion object {
         val NONE = Verdict(Seen.NONE)
-        fun allowed(why: String) = Verdict(Seen.ALLOWED, null, why)
+        fun allowed(why: String, orElse: Act? = null) = Verdict(Seen.ALLOWED, orElse, why)
     }
 }

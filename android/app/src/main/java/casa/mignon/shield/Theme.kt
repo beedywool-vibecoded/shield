@@ -6,7 +6,7 @@ import android.graphics.Color
 import android.provider.Settings
 
 /**
- * The kit's color roles for Shield's native screens (the overlay card, the wait screen). The web
+ * The kit's color roles for Shield's native screens (the block screen, the wait screen). The web
  * side sends the roles it shows (ShieldPlugin.setTheme: the seed's palette, light or dark) and the
  * person's mode; until then, the kit's baseline purple values (web/node_modules/@beedywool/kit/web/styles.css).
  */

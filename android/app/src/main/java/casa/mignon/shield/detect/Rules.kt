@@ -11,11 +11,11 @@ data class Timing(
     val throttleMs: Long, val walkThrottleMs: Long, val openGapMs: Long,
 )
 
-data class SingleRules(val armMs: Long, val scrollFrac: Double, val lostMs: Long, val graceMs: Long, val dmGraceMs: Long)
+data class SingleRules(val armMs: Long, val scrollFrac: Double, val lostMs: Long, val graceMs: Long)
 
 data class InstagramRules(
     val packages: List<String>, val viewer: List<String>, val reelsTab: String, val dmTab: String,
-    val author: String, val dmComposer: String, val linkActivities: List<String>,
+    val author: String, val pagerClass: String,
 )
 
 data class YouTubeRules(val packages: List<String>, val viewer: List<String>)
@@ -101,10 +101,10 @@ data class Rules(
                     t.getLong("debounceMs"), t.getLong("tabGapMs"), t.getLong("recheckMs"), t.getLong("maxGapMs"),
                     t.getLong("throttleMs"), t.getLong("walkThrottleMs"), t.getLong("openGapMs"),
                 ),
-                single = SingleRules(s.getLong("armMs"), s.getDouble("scrollFrac"), s.getLong("lostMs"), s.getLong("graceMs"), s.getLong("dmGraceMs")),
+                single = SingleRules(s.getLong("armMs"), s.getDouble("scrollFrac"), s.getLong("lostMs"), s.getLong("graceMs")),
                 instagram = InstagramRules(
                     ig.list("packages"), ig.list("viewer"), ig.getString("reelsTab"), ig.getString("dmTab"),
-                    ig.getString("author"), ig.getString("dmComposer"), ig.list("linkActivities"),
+                    ig.getString("author"), ig.getString("pagerClass"),
                 ),
                 youtube = YouTubeRules(yt.list("packages"), yt.list("viewer")),
                 snapchat = SnapchatRules(sc.list("packages"), sc.list("viewer"), sc.getString("tab"), sc.getString("opera"), sc.getString("favorite")),

@@ -2,15 +2,17 @@
 
 An Android app that blocks short-video feeds and leaves the rest of each app alone.
 
-| App       | Blocked     | Still works                                 |
-| --------- | ----------- | ------------------------------------------- |
-| Instagram | Reels       | Feed, Stories, Messages, a reel sent to you |
-| YouTube   | Shorts      | Videos, search, subscriptions               |
-| TikTok    | Video feeds | Inbox, profiles, a video sent to you        |
-| Facebook  | Reels       | Feed, Marketplace, a reel sent in a chat    |
-| Snapchat  | Spotlight   | Chats, camera, Stories                      |
+| App       | Blocked     | Still works                                                      |
+| --------- | ----------- | ---------------------------------------------------------------- |
+| Instagram | Reels       | Feed, Stories, Messages, a reel you open (one, the swipe blocks) |
+| YouTube   | Shorts      | Videos, search, subscriptions                                    |
+| TikTok    | Video feeds | Inbox, profiles, a video sent to you                             |
+| Facebook  | Reels       | Feed, Marketplace, a reel sent in a chat                         |
+| Snapchat  | Spotlight   | Chats, camera, Stories                                           |
 
-When a feed opens, Shield goes back (or to another tab) and shows a short "Reels blocked" card.
+When a feed opens, Shield goes back (or to another tab) and shows a one-second "Reels blocked" screen.
+On Instagram, TikTok and Facebook, a video you open yourself can play (only the feed and the swipe to
+the next one are blocked) or be blocked too: **Shield → Videos you open**.
 
 - **Per app**: switch each app on or off, and give each a few minutes a day before blocking starts.
 - **When**: always, or set hours on chosen days.

@@ -15,6 +15,7 @@ import { now, shortLeft } from '@beedywool/kit/lib/format';
 import NewPinDialog from '@/components/NewPinDialog.vue';
 import { Shield, bridgeError, type KeyInfo } from '@/lib/shield';
 import { guarded, state } from '@/lib/state';
+import { PLATFORMS } from '@/lib/config';
 import { holdKey } from '@/lib/keyScan';
 import { backupName, makeBackup, parseBackup } from '@/lib/backup';
 
@@ -84,6 +85,12 @@ async function emergency() {
 }
 const cancelEmergency = () => guarded(() => Shield.emergency({ request: false }), 'Emergency unlock cancelled.');
 
+// The block screen, shown natively over the app, for the first app switched on
+function previewBlock() {
+    const on = PLATFORMS.find((p) => s.value.config.apps[p.key].on);
+    void Shield.showBlockScreen({ app: on?.key ?? 'youtube' }).catch((e) => toast(bridgeError(e).message, true));
+}
+
 // Backup
 const busy = ref(false);
 async function exportBackup() {
@@ -121,6 +128,18 @@ async function importBackup() {
 
 <template>
     <SettingsPage :auth="false">
+        <template #appearance>
+            <!-- No icon: the kit's Appearance rows (Theme, Seed color) have none, so the texts line up -->
+            <div class="setting">
+                <div class="grow">
+                    <div>Block screen</div>
+                    <div class="muted small">Shown when a feed is blocked.</div>
+                </div>
+                <button type="button" class="btn btn-tonal st" @click="previewBlock">
+                    <Icon name="play" :size="18" /> Show
+                </button>
+            </div>
+        </template>
         <template #general>
             <section class="card stack strict">
                 <div class="card-head">
@@ -136,42 +155,44 @@ async function importBackup() {
                     }}
                 </p>
 
-                <div class="setting">
-                    <Icon name="pin" :size="20" class="muted" />
-                    <div class="grow">
-                        <div>PIN</div>
-                        <div class="muted small">{{ strict.pinSet ? 'Asked before any change.' : 'Not set.' }}</div>
-                    </div>
-                    <button type="button" class="btn btn-tonal st" @click="pinOpen = true">
-                        {{ strict.pinSet ? 'Change' : 'Set' }}
-                    </button>
-                </div>
-
-                <div class="setting keys-head">
-                    <Icon name="contactless" :size="20" class="muted" />
-                    <div class="grow">
-                        <div>Key tags</div>
-                        <div class="muted small">
-                            {{
-                                strict.keys.length
-                                    ? strict.on
-                                        ? "Can't change while strict mode is on."
-                                        : 'Any of them turns strict mode off.'
-                                    : 'An NFC tag that turns strict mode off.'
-                            }}
+                <div class="rows">
+                    <div class="setting">
+                        <Icon name="pin" :size="20" class="muted" />
+                        <div class="grow">
+                            <div>PIN</div>
+                            <div class="muted small">{{ strict.pinSet ? 'Asked before any change.' : 'Not set.' }}</div>
                         </div>
+                        <button type="button" class="btn btn-tonal st" @click="pinOpen = true">
+                            {{ strict.pinSet ? 'Change' : 'Set' }}
+                        </button>
                     </div>
-                    <button
-                        type="button"
-                        class="btn btn-tonal st"
-                        :disabled="strict.on || !s.nfc.supported"
-                        @click="startPair"
-                    >
-                        <Icon name="plus" :size="18" /> Add
-                    </button>
+
+                    <div class="setting keys-head">
+                        <Icon name="contactless" :size="20" class="muted" />
+                        <div class="grow">
+                            <div>Key tags</div>
+                            <div class="muted small">
+                                {{
+                                    strict.keys.length
+                                        ? strict.on
+                                            ? "Can't change while strict mode is on."
+                                            : 'Any of them turns strict mode off.'
+                                        : 'An NFC tag that turns strict mode off.'
+                                }}
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            class="btn btn-tonal st"
+                            :disabled="strict.on || !s.nfc.supported"
+                            @click="startPair"
+                        >
+                            <Icon name="plus" :size="18" /> Add
+                        </button>
+                    </div>
                 </div>
                 <TransitionGroup v-if="strict.keys.length" tag="div" name="list" class="linked list-wrap keys">
-                    <div v-for="k in strict.keys" :key="k.uid" class="key-row">
+                    <div v-for="k in strict.keys" :key="k.uid" class="list-row key-row">
                         <Icon name="key" :size="20" />
                         <div class="grow">
                             <div class="ellipsis">{{ k.name }}</div>
@@ -190,36 +211,49 @@ async function importBackup() {
                     </div>
                 </TransitionGroup>
 
-                <div class="actions">
-                    <template v-if="!strict.on">
-                        <button type="button" class="btn btn-filled st" :disabled="Boolean(missing)" @click="turnOn">
-                            <Icon name="lock" :size="18" /> Turn on strict mode
-                        </button>
-                        <span v-if="missing" class="muted small">{{ missing }}</span>
-                    </template>
-                    <template v-else>
-                        <button type="button" class="btn btn-filled st" :disabled="!s.nfc.supported" @click="turnOff">
-                            <Icon name="contactless" :size="18" /> Turn off with a key tag
-                        </button>
-                        <button v-if="!strict.emergencyAt" type="button" class="btn btn-text st" @click="emergency">
-                            Lost your key?
-                        </button>
-                    </template>
-                </div>
-                <M3Reveal :show="strict.on && strict.emergencyAt > 0">
-                    <div class="em-wrap">
-                        <div class="emergency note-card">
-                            <Icon name="emergency" />
-                            <div class="grow">
-                                <div>Emergency unlock</div>
-                                <div class="small left">
-                                    Strict mode turns off in <RollingText :text="shortLeft(emergencyLeft)" />
-                                </div>
-                            </div>
-                            <button type="button" class="btn btn-tonal st" @click="cancelEmergency">Cancel</button>
-                        </div>
+                <!-- One block: the emergency note folds in under the actions and leaves no gap shut -->
+                <div class="end">
+                    <div class="actions">
+                        <template v-if="!strict.on">
+                            <button
+                                type="button"
+                                class="btn btn-filled st"
+                                :disabled="Boolean(missing)"
+                                @click="turnOn"
+                            >
+                                <Icon name="lock" :size="18" /> Turn on strict mode
+                            </button>
+                            <span v-if="missing" class="muted small">{{ missing }}</span>
+                        </template>
+                        <template v-else>
+                            <button
+                                type="button"
+                                class="btn btn-filled st"
+                                :disabled="!s.nfc.supported"
+                                @click="turnOff"
+                            >
+                                <Icon name="contactless" :size="18" /> Turn off with a key tag
+                            </button>
+                            <button v-if="!strict.emergencyAt" type="button" class="btn btn-text st" @click="emergency">
+                                Lost your key?
+                            </button>
+                        </template>
                     </div>
-                </M3Reveal>
+                    <M3Reveal :show="strict.on && strict.emergencyAt > 0">
+                        <div class="em-wrap">
+                            <div class="emergency note-card">
+                                <Icon name="emergency" />
+                                <div class="grow">
+                                    <div>Emergency unlock</div>
+                                    <div class="small left">
+                                        Strict mode turns off in <RollingText :text="shortLeft(emergencyLeft)" />
+                                    </div>
+                                </div>
+                                <button type="button" class="btn btn-tonal st" @click="cancelEmergency">Cancel</button>
+                            </div>
+                        </div>
+                    </M3Reveal>
+                </div>
             </section>
 
             <section class="card">
@@ -339,28 +373,17 @@ async function importBackup() {
 </template>
 
 <style scoped>
-.strict {
-    gap: 4px;
+/* The PIN and key tag rows: one group, lines between them, none under the lead line (as under a head) */
+.rows > .setting:first-child {
+    border-top: none;
+    padding-top: 4px;
 }
 .lead {
     margin: 0;
 }
+/* The remove button's icon, not its 40 px circle, lines up with the switches' edge */
 .key-row {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    min-height: 64px;
-    padding: 8px 8px 8px 14px;
-    border-radius: var(--row-radius);
-    background: var(--sch);
-    color: var(--on-sv);
-}
-.key-row .grow {
-    flex: 1;
-    min-width: 0;
-}
-.key-row .grow > :first-child {
-    color: var(--on-surface);
+    padding-right: 8px;
 }
 .actions {
     display: flex;

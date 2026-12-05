@@ -10,6 +10,7 @@ import casa.mignon.shield.core.EventType
 import casa.mignon.shield.core.Friction
 import casa.mignon.shield.core.Schedule
 import casa.mignon.shield.detect.Node
+import casa.mignon.shield.detect.Act
 import casa.mignon.shield.detect.Platform
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,17 +33,38 @@ class EngineTest {
 
     @Test fun blocksAndCountsTheBlock() {
         val e = engine()
-        val fx = e.evaluate(IG, roots(Fx.igReelsViewer()), 1000)
+        val fx = e.evaluate(IG, roots(Fx.igReelsTab()), 1000)
         assertEquals(1, leaves(fx).size)
         assertEquals(Platform.INSTAGRAM, leaves(fx)[0].platform)
         assertTrue(fx.any { it is Effect.Check })
         assertEquals(1, e.stats.peek("2026-12-02", Platform.INSTAGRAM).blocks)
     }
 
+    @Test fun onlyTheFeedLetsAReelOpenedOnPurposePlay() {
+        val e = engine()
+        assertTrue(leaves(e.evaluate(IG, roots(Fx.igSearchReel()), 1000)).isEmpty())
+        assertEquals(0, e.stats.peek("2026-12-02", Platform.INSTAGRAM).blocks)
+        // The Reels tab is still blocked
+        assertEquals(1, leaves(e.evaluate(IG, roots(Fx.igReelsTabEs()), 3000)).size)
+    }
+
+    @Test fun blockEverythingLeavesAReelOpenedOnPurpose() {
+        val c = Config().let { it.copy(apps = it.apps + (Platform.INSTAGRAM to AppRule(on = true, all = true))) }
+        val fx = engine(c).evaluate(IG, roots(Fx.igSearchReel()), 1000)
+        assertEquals(Act.Back, leaves(fx).single().act)
+    }
+
+    @Test fun blockEverythingLeavesAChatVideoOnTikTok() {
+        val tt = "com.zhiliaoapp.musically"
+        assertTrue(leaves(engine().evaluate(tt, roots(Fx.ttDmVideo()), 1000)).isEmpty())
+        val c = Config().let { it.copy(apps = it.apps + (Platform.TIKTOK to AppRule(on = true, all = true))) }
+        assertEquals(1, leaves(engine(c).evaluate(tt, roots(Fx.ttDmVideo()), 1000)).size)
+    }
+
     @Test fun noBlockWhenTheAppIsSwitchedOffOrShieldIsOff() {
         val off = Config().let { it.copy(apps = it.apps + (Platform.INSTAGRAM to AppRule(on = false))) }
-        assertTrue(leaves(engine(off).evaluate(IG, roots(Fx.igReelsViewer()), 1000)).isEmpty())
-        assertTrue(leaves(engine(Config(enabled = false)).evaluate(IG, roots(Fx.igReelsViewer()), 1000)).isEmpty())
+        assertTrue(leaves(engine(off).evaluate(IG, roots(Fx.igReelsTab()), 1000)).isEmpty())
+        assertTrue(leaves(engine(Config(enabled = false)).evaluate(IG, roots(Fx.igReelsTab()), 1000)).isEmpty())
     }
 
     @Test fun theTreeIsNotReadWhenNothingIsWatched() {
@@ -55,12 +77,13 @@ class EngineTest {
 
     @Test fun debounceAfterAnAction() {
         val e = engine()
-        assertEquals(1, leaves(e.evaluate(IG, roots(Fx.igReelsViewer()), 1000)).size)
+        assertEquals(1, leaves(e.evaluate(IG, roots(Fx.igReelsTab()), 1000)).size)
         // Back is still animating: no second Back
-        val again = e.evaluate(IG, roots(Fx.igReelsViewer()), 1300)
+        val again = e.evaluate(IG, roots(Fx.igReelsTab()), 1300)
         assertTrue(leaves(again).isEmpty())
         assertTrue(again.single() is Effect.Check)
-        assertEquals(1, leaves(e.evaluate(IG, roots(Fx.igReelsViewer()), 2000)).size)
+        // A tab switch waits 1.2 s before the next one
+        assertEquals(1, leaves(e.evaluate(IG, roots(Fx.igReelsTab()), 2300)).size)
     }
 
     @Test fun dailyAllowanceCountsFromEventTimesThenBlocks() {
@@ -69,7 +92,7 @@ class EngineTest {
         var t = 1000L
         // Watching reels: one check every 10 s (events), 50 s in all
         repeat(6) {
-            val fx = e.evaluate(IG, roots(Fx.igReelsViewer()), t)
+            val fx = e.evaluate(IG, roots(Fx.igReelsTab()), t)
             assertTrue(leaves(fx).isEmpty())
             // One re-check when the allowance runs out, in case nothing moves
             assertTrue(fx.single() is Effect.Check)
@@ -77,19 +100,19 @@ class EngineTest {
         }
         assertEquals(50_000L, e.stats.peek("2026-12-02", Platform.INSTAGRAM).shortMs)
         // 60 s reached: blocking starts
-        assertEquals(1, leaves(e.evaluate(IG, roots(Fx.igReelsViewer()), t)).size)
+        assertEquals(1, leaves(e.evaluate(IG, roots(Fx.igReelsTab()), t)).size)
     }
 
     @Test fun gapsAreCappedSoAnIdlePhoneDoesntEatTheAllowance() {
         val e = engine(Config().let { it.copy(apps = it.apps + (Platform.INSTAGRAM to AppRule(on = true, minutes = 30))) })
-        e.evaluate(IG, roots(Fx.igReelsViewer()), 0)
-        e.evaluate(IG, roots(Fx.igReelsViewer()), 3_600_000) // an hour later (screen was off)
+        e.evaluate(IG, roots(Fx.igReelsTab()), 0)
+        e.evaluate(IG, roots(Fx.igReelsTab()), 3_600_000) // an hour later (screen was off)
         assertEquals(30_000L, e.stats.peek("2026-12-02", Platform.INSTAGRAM).shortMs)
     }
 
     @Test fun leavingTheReelsStopsTheCount() {
         val e = engine(Config().let { it.copy(apps = it.apps + (Platform.INSTAGRAM to AppRule(on = true, minutes = 30))) })
-        e.evaluate(IG, roots(Fx.igReelsViewer()), 0)
+        e.evaluate(IG, roots(Fx.igReelsTab()), 0)
         e.evaluate(IG, roots(Fx.igFeed()), 4000)
         e.evaluate(IG, roots(Fx.igFeed()), 20_000)
         assertEquals(4000L, e.stats.peek("2026-12-02", Platform.INSTAGRAM).shortMs)
@@ -98,16 +121,16 @@ class EngineTest {
     @Test fun scheduleOutsideItsHoursDoesntBlock() {
         val e = engine(Config(schedule = Schedule(always = false, from = 18 * 60, to = 23 * 60, days = setOf(3))))
         clock.minute = 10 * 60
-        assertTrue(leaves(e.evaluate(IG, roots(Fx.igReelsViewer()), 1000)).isEmpty())
+        assertTrue(leaves(e.evaluate(IG, roots(Fx.igReelsTab()), 1000)).isEmpty())
         clock.minute = 19 * 60
-        assertEquals(1, leaves(e.evaluate(IG, roots(Fx.igReelsViewer()), 5000)).size)
+        assertEquals(1, leaves(e.evaluate(IG, roots(Fx.igReelsTab()), 5000)).size)
     }
 
     @Test fun pauseLetsEverythingThrough() {
         val e = engine()
         e.pausedUntil = 300_000
-        assertTrue(leaves(e.evaluate(IG, roots(Fx.igReelsViewer()), 1000)).isEmpty())
-        assertEquals(1, leaves(e.evaluate(IG, roots(Fx.igReelsViewer()), 300_001)).size)
+        assertTrue(leaves(e.evaluate(IG, roots(Fx.igReelsTab()), 1000)).isEmpty())
+        assertEquals(1, leaves(e.evaluate(IG, roots(Fx.igReelsTab()), 300_001)).size)
     }
 
     @Test fun waitScreenOnOpeningThenAPass() {

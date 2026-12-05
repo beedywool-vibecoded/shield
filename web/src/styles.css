@@ -52,3 +52,24 @@
 .note-card .grow {
     flex: 1 1 200px;
 }
+
+/* A row of a .linked list that isn't a SwitchRow (videos you open, stats by app, key tags): the
+   SwitchRow's anatomy (64 px high, 8 px 14 px, 14 px between icon, text and control, --sch), so every
+   linked list in Shield has the same rows */
+.list-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 64px;
+    padding: 8px 14px;
+    border-radius: var(--row-radius);
+    background: var(--sch);
+    color: var(--on-sv);
+}
+.list-row > .grow {
+    flex: 1 1 0;
+    min-width: 0;
+}
+.list-row > .grow > :first-child {
+    color: var(--on-surface);
+}

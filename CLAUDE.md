@@ -29,12 +29,14 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
 | `android/app/src/main/assets/rules.json`              | **Every detection rule** (view ids, words, thresholds), versioned                                                                                           |
 | `…/shield/detect/`                                    | Pure Kotlin: `Node` (abstract tree), one detector per app, `SingleAllow`, the strict-mode `Guard`, `Rules`                                                  |
 | `…/shield/core/`                                      | Pure Kotlin: `Engine` (events → effects), `Config`, `Policy`, `Stats`, `Strict` (PIN, keys, emergency)                                                      |
-| `…/shield/service/`                                   | `ShieldService` (accessibility service), `AndroidNode`, `BlockOverlay` (the "Reels blocked" card)                                                           |
+| `…/shield/service/`                                   | `ShieldService` (accessibility service), `AndroidNode`, `BlockOverlay` (the full-screen block screen)                                                       |
+| `…/shield/ui/`                                        | The kit for native views: `KitShapes` (shapes.ts's polar shapes and their morph), `KitMotion` (motion.ts's springs), `KitFont`, `MorphShapeView`            |
 | `…/shield/`                                           | `ShieldPlugin` (bridge), `State` (SharedPreferences), `FrictionActivity` (wait screen), `KeyActivity`, `ControlReceiver` (Beacon), `AdminReceiver`, `Theme` |
 | `…/shield/nfc/`                                       | `Ndef` (Beacon's encoder, own package), `KeyRecord`, `KeyTagOps` (pair / read a key tag)                                                                    |
 | `android/app/src/test/`                               | JVM tests: fixture trees per app, engine (limits, schedule, pause, wait screen), strict mode, keys, PIN                                                     |
 | `android/app/build.gradle`                            | Version from `web/package.json`, release signing from `BEACONSHIELD_*` properties, R8 + resource shrink                                                     |
 | `tools/build-app-icons.mjs`, `screenshots.mjs`        | Favicon and adaptive icon (shape at 55 %); screenshots with the fake bridge                                                                                 |
+| `tools/spacing.mjs`, `build-native-font.mjs`          | Every screenshot measured against design.md's spacing; the kit's font as TrueType for the native screens (`assets/fonts`)                                   |
 | `.github/workflows/release.yml`                       | A `v*` tag: checks, web and JVM tests, signed APK attached to the release                                                                                   |
 
 ## How the pieces talk
@@ -61,9 +63,17 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
   secret; Shield keeps the tag's UID and SHA-256 of UID + secret, never the secret. Unlocking reads
   the tag (in the app with reader mode, or with the app closed through `KeyActivity`'s
   `NDEF_DISCOVERED` filter) and compares against every stored hash in constant time.
-- **The block card and the wait screen** are native views in the theme's colors: the web side sends
+- **The block screen and the wait screen** are native views in the theme's colors: the web side sends
   the computed kit color roles (`setTheme`) whenever the theme changes; without them, the kit's
-  baseline light and dark roles.
+  baseline light and dark roles. The block screen (`BlockOverlay`, about 1 s, full screen) draws the
+  kit's own shapes (`ui/KitShapes`: the polar formula of shapes.ts, cookie morphing into clover by
+  blending radii; no androidx.graphics.shapes) on the kit's springs (`ui/KitMotion`), in Google Sans
+  Flex (`ui/KitFont`, ASCII TrueType cut from the kit's file by `tools/build-native-font.mjs`). One
+  ValueAnimator, views made once, the window only while it shows, a hard stop. Settings → Block
+  screen → Show plays it (`Shield.showBlockScreen`).
+- **Videos you open** (`AppRule.all`, Instagram, TikTok, Facebook: `Platform.opens`): false (default)
+  lets one video opened on purpose play (the detectors' `Verdict.allowed`, with the act to leave it);
+  true makes the engine leave it like the feed. Turning it on tightens, off loosens (strict mode).
 - **Beacon**: `ControlReceiver` (`SET_ENABLED`, signature permission `casa.mignon.shield.permission.CONTROL`,
   same key as Beacon). "Turn on" always works; "turn off" is refused in strict mode (a toast says so).
 - **Updates**: the kit's About card checks the latest GitHub release (`githubReleaseUpdater`); the APK
@@ -91,12 +101,13 @@ Battery comes first: Shield runs all day on the owner's phone.
 - **No foreground service, no wakelock, no WorkManager or JobScheduler, no alarms, no boot receiver,
   no usage access.** Android keeps an enabled accessibility service alive. Receivers: Beacon's
   control broadcast and the device admin only.
-- **The WebView never runs in the background.** The block card and the wait screen are native views;
+- **The WebView never runs in the background.** The block screen and the wait screen are native views;
   `FrictionActivity` and `KeyActivity` never load the WebView. NFC reader mode runs only while the app
   waits for a tag in front.
 - **Stats** are written at most every 15 s and when the service stops.
 - **Lean APK**: R8 and `shrinkResources`, vector icons only, two Capacitor plugins (`@capacitor/app`,
-  core). The release APK is about 1 MB.
+  core), no graphics library (the shapes are the kit's formula). The release APK is about 1 MB (the
+  font adds 23 KB).
 
 ## Never
 
@@ -126,6 +137,7 @@ cd web && npx cap sync android                                 # copy web/dist a
 cd android && ./gradlew --no-daemon testDebugUnitTest          # JVM tests (detectors, engine, strict, keys)
 cd android && ./gradlew --no-daemon lintDebug assembleRelease
 node tools/build-app-icons.mjs                                 # favicon + adaptive icon from the glyph
+node tools/build-native-font.mjs                               # the kit's font for the block screen (fontTools)
 cd web && npm run icons                                        # icon font subset after adding an icon
 PW_MODULES=<node_modules with playwright-core> node tools/screenshots.mjs http://localhost:4173 screenshots/<version>/<feature>
 ```
@@ -141,9 +153,11 @@ When an app changes its screens: reproduce with a fixture in `android/app/src/te
 
 Rows that belong together are one `.linked` list (20 px outer corners, 6 px between, 2 px apart):
 the per-app switches, the daily times (the kit's `SectionList`), the wait-screen apps, the stats per
-app, the key tags. Never separate rounded cards stacked with gaps. `tools/screenshots.mjs` logs every
-visible linked list's corners and gaps. `docs/audit-0.1.0.md` is the page-by-page check against the
-kit's rules.
+app, the key tags, the videos you open. Rows that aren't a `SwitchRow` use `.list-row` (`styles.css`,
+the same anatomy). Never separate rounded cards stacked with gaps. `tools/screenshots.mjs` logs every
+visible linked list's corners and gaps, and `tools/spacing.mjs` measures every shot (paddings, gaps,
+rows, heads, stretched cards) against design.md: keep it at 0 off. `docs/audit-0.1.0.md` and
+`docs/audit-0.1.1.md` (spacing tables per page) are the page-by-page checks.
 
 ## Screenshots
 

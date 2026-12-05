@@ -229,8 +229,15 @@ class ShieldService : AccessibilityService() {
         if (instance === this) instance = null
     }
 
+    /** The block screen for Shield's preview, from the service's own overlay window */
+    fun previewBlock(p: Platform): Boolean {
+        val o = overlay ?: return false
+        o.show(p.blockedTitle, p.label)
+        return true
+    }
+
     companion object {
-        /** The running service, for the wait screen's pass (same process) */
+        /** The running service, for the wait screen's pass and the block screen's preview (same process) */
         @Volatile var instance: ShieldService? = null
 
         fun grantPass(pkg: String) {

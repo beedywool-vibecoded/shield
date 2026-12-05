@@ -36,6 +36,7 @@ object Policy {
             val b = next.rule(p)
             if (a.on && !b.on) return "Strict mode is on: ${p.label} stays blocked."
             if (a.on && b.minutes > a.minutes) return "Strict mode is on: ${p.label}'s daily time can only go down."
+            if (a.on && p.opens && a.all && !b.all) return "Strict mode is on: ${p.label} keeps blocking every video."
         }
         if (!scheduleWithin(cur.schedule, next.schedule)) return "Strict mode is on: the schedule can only get longer."
         if (!next.friction.apps.containsAll(cur.friction.apps)) return "Strict mode is on: the wait screen stays on."

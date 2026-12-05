@@ -12,6 +12,12 @@ data class AppRule(
     val on: Boolean = true,
     /** Minutes of short videos allowed each day before blocking starts (0: none) */
     val minutes: Int = 0,
+    /**
+     * Block every short video, even one opened on purpose (from a chat, a link, a search, a profile).
+     * False: only the feed and the swipe to the next video ([Platform.opens] apps; the others always
+     * block everything).
+     */
+    val all: Boolean = false,
 )
 
 /**
@@ -50,7 +56,7 @@ data class Config(
     fun toJson(): JSONObject = JSONObject()
         .put("enabled", enabled)
         .put("apps", JSONObject().also { o ->
-            Platform.entries.forEach { p -> o.put(p.key, JSONObject().put("on", rule(p).on).put("minutes", rule(p).minutes)) }
+            Platform.entries.forEach { p -> o.put(p.key, JSONObject().put("on", rule(p).on).put("minutes", rule(p).minutes).put("all", rule(p).all)) }
         })
         .put("schedule", JSONObject()
             .put("always", schedule.always)
@@ -74,7 +80,7 @@ data class Config(
                 enabled = o.optBoolean("enabled", true),
                 apps = Platform.entries.associateWith { p ->
                     val a = apps.optJSONObject(p.key)
-                    if (a == null) AppRule() else AppRule(a.optBoolean("on", true), a.optInt("minutes", 0).coerceIn(0, MAX_MINUTES))
+                    if (a == null) AppRule() else AppRule(a.optBoolean("on", true), a.optInt("minutes", 0).coerceIn(0, MAX_MINUTES), a.optBoolean("all", false))
                 },
                 schedule = Schedule(
                     always = s.optBoolean("always", true),

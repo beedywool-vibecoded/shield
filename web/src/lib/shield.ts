@@ -84,7 +84,9 @@ export interface ShieldPlugin {
     openAccessibility(): Promise<void>;
     requestAdmin(): Promise<void>;
     openNfcSettings(): Promise<void>;
-    /** The colors the UI shows, for Shield's native screens (overlay card, wait screen) */
+    /** Shows the native block screen over the app (Settings → Block screen); `app` a platform key, default YouTube */
+    showBlockScreen(o?: { app?: string }): Promise<void>;
+    /** The colors the UI shows, for Shield's native screens (block screen, wait screen) */
     setTheme(o: { mode: string; dark: boolean; roles: Record<string, string> }): Promise<void>;
     saveFile(o: { name: string; text: string }): Promise<{ saved: boolean }>;
     openFile(): Promise<{ text: string | null }>;

@@ -21,8 +21,10 @@ The engine never touches Android types, so `android/app/src/test` drives it with
 3. **Leave the way a person would.** Back by default. Where Back on a root tab would close the app,
    switch tabs instead (Instagram's Reels tab opens Messages; Facebook's Reels tab taps Home; TikTok's
    feeds open an allowed tab, the Inbox, or go Home).
-4. **One video sent by a friend plays.** A reel opened from a chat or a link plays; the first swipe to
-   the next one blocks (the "single allowance", below).
+4. **One video you opened yourself plays.** On Instagram, a reel opened from a search, a profile, a
+   post, a chat or a link plays (TikTok: a video from a chat, a profile or a search; Facebook: one
+   from a chat); the first swipe to the next one blocks (the "single allowance", below). The feeds
+   themselves (Instagram's Reels tab, TikTok's For You) never play, and neither do YouTube Shorts.
 5. **No polling.** Checks run because an event came in, at most once per throttle window, with one
    delayed re-check at most. Nothing runs while no watched app is in front.
 
@@ -51,16 +53,16 @@ single pending `Handler` callback that later events reuse. After an action, chec
 
 ### Instagram
 
-| What                    | Rule                                                                                                                                                         |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Reels viewer            | Any of `clips_viewer_view_pager`, `clips_viewer_container`, `clips_viewer_video_layout`, covering (principle 1).                                             |
-| Reels tab selected      | `clips_tab` visible and selected: click `direct_tab` (or its clickable parent). Back if there is none.                                                       |
-| Reel opened from a chat | `reel_viewer_message_composer` (the reply box) is on screen: allowed while `clips_author_username` stays the same. A 600 ms grace covers the box flickering. |
-| Reel opened from a link | The window-state event's class is one of the link handler activities (`ClipsUrlHandlerActivity`, `MediaUrlHandlerActivity`): one reel is allowed.            |
-| Otherwise               | Viewer showing: Back.                                                                                                                                        |
+| What                  | Rule                                                                                                                                                                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reels viewer          | Any of `clips_viewer_view_pager`, `clips_viewer_container`, `clips_viewer_video_layout`, covering (principle 1).                                                                                                                      |
+| Reels tab selected    | `clips_tab` visible and selected: click `direct_tab` (or its clickable parent). Back if there is none. Always blocked.                                                                                                                |
+| A reel opened by you  | The viewer without the Reels tab selected (from Search or Explore, a profile grid, a post in the feed, a chat, a link: the viewer then has a back bar, `clips_viewer_action_bar_title` such as "Explorar", and no tab bar): it plays. |
+| The swipe to the next | The single allowance: the reels pager (a scroll event whose class contains `pagerClass`, `ViewPager`) moves 12 % of its height or changes item, or `clips_author_username` changes: Back.                                             |
 
-The link case uses the event's window class name, which Android already hands to the service, so
-Shield needs no usage-access permission and no query of the usage history.
+Scrolls of other views (the comments sheet, a caption) don't count. Once blocked, leaving the
+viewer clears the allowance, so the next reel tapped plays at once. Checked on Instagram 457
+(Spanish UI): a reel from the Search grid plays, the Reels tab is blocked.
 
 ### YouTube
 
@@ -131,14 +133,20 @@ plays once, and a swipe blocks.
 
 ## The single allowance
 
-One state machine per case (Instagram chat and link, TikTok chat and opened video, Facebook chat):
+The person chooses per app (Instagram, TikTok, Facebook; Shield → Videos you open): **Play**, the
+default, lets one video opened on purpose play as below; **Block** (`all` in the app's rule) makes
+the engine leave it like the feed, with the act the detector gave (`Verdict.allowed(why, orElse)`).
+YouTube and Snapchat always block every short video. In strict mode Play → Block is allowed, Block →
+Play refused.
 
-- **Armed** for 5 s by an explicit open (the chat box, a link activity, a chat marker). TikTok's
-  "opened video" case arms itself when the player shows up outside a feed.
+One state machine per case (Instagram's opened reel, TikTok chat and opened video, Facebook chat):
+
+- **Armed** for 5 s by an explicit open (a chat marker). Instagram's reel and TikTok's "opened
+  video" arm themselves when the player shows up outside a feed.
 - **Active** once the player shows within that time; the author is remembered.
 - **Spent** (block) when the pager scrolls 12 % of its height in total, its item index changes, or
   the author changes (one change tolerated during the first 1.5 s, while the player loads).
-- **Reset** when the player has been gone for 1.5 s.
+- **Reset** when the player has been gone for 1.5 s (Instagram: at once after a block).
 
 Allowed videos count neither as blocks nor as short-video minutes.
 

@@ -37,6 +37,17 @@ function setApp(p: Platform, v: boolean) {
     void change((c) => (c.apps[p.key].on = v));
 }
 
+// Videos opened on purpose (sent in a chat, found in a search): play one, or block them too
+const OPENS = PLATFORMS.filter((p) => p.opens);
+const blocksAll = (p: Platform) => s.value.config.apps[p.key].all;
+function setAll(p: Platform, v: boolean) {
+    if (v !== blocksAll(p)) void change((c) => (c.apps[p.key].all = v));
+}
+function openHint(p: Platform): string {
+    if (!appOn(p)) return 'Not blocked';
+    return blocksAll(p) ? 'Blocked too' : `One ${p.opened} plays`;
+}
+
 function hint(p: Platform): string {
     const rule = s.value.config.apps[p.key];
     const today = s.value.today[p.key];
@@ -144,6 +155,46 @@ const resume = () => guarded(() => Shield.resume(), 'Blocking again.');
                     </div>
                     <p class="muted small foot">The rest of each app stays open.</p>
                 </section>
+                <section class="card stack">
+                    <div class="card-head">
+                        <Icon name="opens" />
+                        <h2>Videos you open</h2>
+                    </div>
+                    <p class="muted small lead">Sent to you, or found in a search.</p>
+                    <div class="linked">
+                        <div v-for="p in OPENS" :key="p.key" class="list-row">
+                            <Icon :name="p.icon" :size="20" />
+                            <div class="grow">
+                                <div>{{ p.app }}</div>
+                                <div class="muted small">{{ openHint(p) }}</div>
+                            </div>
+                            <div class="segmented sm" role="radiogroup" :aria-label="`${p.app}: videos you open`">
+                                <button
+                                    type="button"
+                                    role="radio"
+                                    class="st"
+                                    :class="{ on: !blocksAll(p) }"
+                                    :aria-checked="!blocksAll(p)"
+                                    :disabled="!appOn(p) || (strict && blocksAll(p))"
+                                    @click="setAll(p, false)"
+                                >
+                                    Play
+                                </button>
+                                <button
+                                    type="button"
+                                    role="radio"
+                                    class="st"
+                                    :class="{ on: blocksAll(p) }"
+                                    :aria-checked="blocksAll(p)"
+                                    :disabled="!appOn(p)"
+                                    @click="setAll(p, true)"
+                                >
+                                    Block
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
             </div>
         </div>
     </div>
@@ -155,7 +206,8 @@ const resume = () => guarded(() => Shield.resume(), 'Blocking again.');
     gap: 4px;
     font-variant-numeric: tabular-nums;
 }
-.foot {
+.foot,
+.lead {
     margin: 0;
 }
 </style>

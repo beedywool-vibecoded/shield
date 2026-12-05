@@ -19,6 +19,16 @@ const edit = (c: Config, fn: (c: Config) => void) => {
     return n;
 };
 
+test('strict mode: "Block" for videos you open may be chosen, not undone', () => {
+    const feed = defaultConfig();
+    const all = edit(feed, (c) => (c.apps.instagram.all = true));
+    assert.equal(loosens(feed, all), null);
+    assert.match(loosens(all, feed)!, /Instagram keeps blocking every video/);
+    // YouTube always blocks everything: the flag means nothing there
+    const yt = edit(feed, (c) => (c.apps.youtube.all = true));
+    assert.equal(loosens(yt, feed), null);
+});
+
 test('strict mode: only stricter changes pass (the same rule as Policy.kt)', () => {
     const cur = edit(defaultConfig(), (c) => (c.apps.instagram.minutes = 10));
     assert.equal(

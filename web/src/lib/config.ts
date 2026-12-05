@@ -12,14 +12,18 @@ export interface Platform {
     /** What Shield blocks in it */
     what: string;
     icon: PlatformKey;
+    /** A video opened on purpose may play there (the "Videos you open" choice; Platform.opens in Kotlin) */
+    opens: boolean;
+    /** What a person opens there, for the choice's row: "Reels you open" */
+    opened: string;
 }
 
 export const PLATFORMS: readonly Platform[] = [
-    { key: 'instagram', app: 'Instagram', what: 'Reels', icon: 'instagram' },
-    { key: 'youtube', app: 'YouTube', what: 'Shorts', icon: 'youtube' },
-    { key: 'tiktok', app: 'TikTok', what: 'Video feeds', icon: 'tiktok' },
-    { key: 'facebook', app: 'Facebook', what: 'Reels', icon: 'facebook' },
-    { key: 'snapchat', app: 'Snapchat', what: 'Spotlight', icon: 'snapchat' },
+    { key: 'instagram', app: 'Instagram', what: 'Reels', icon: 'instagram', opens: true, opened: 'reel' },
+    { key: 'youtube', app: 'YouTube', what: 'Shorts', icon: 'youtube', opens: false, opened: 'short' },
+    { key: 'tiktok', app: 'TikTok', what: 'Video feeds', icon: 'tiktok', opens: true, opened: 'video' },
+    { key: 'facebook', app: 'Facebook', what: 'Reels', icon: 'facebook', opens: true, opened: 'reel' },
+    { key: 'snapchat', app: 'Snapchat', what: 'Spotlight', icon: 'snapchat', opens: false, opened: 'video' },
 ];
 
 export interface AppRule {
@@ -27,6 +31,8 @@ export interface AppRule {
     on: boolean;
     /** Minutes allowed each day before blocking starts (0: none) */
     minutes: number;
+    /** Block every short video, even one opened on purpose; false: only the feed and the swipe to the next */
+    all: boolean;
 }
 
 export interface Schedule {
@@ -53,7 +59,7 @@ export const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 export function defaultConfig(): Config {
     return {
         enabled: true,
-        apps: Object.fromEntries(PLATFORMS.map((p) => [p.key, { on: true, minutes: 0 }])) as Record<
+        apps: Object.fromEntries(PLATFORMS.map((p) => [p.key, { on: true, minutes: 0, all: false }])) as Record<
             PlatformKey,
             AppRule
         >,
@@ -91,6 +97,7 @@ export function loosens(cur: Config, next: Config): string | null {
         const b = next.apps[p.key];
         if (a.on && !b.on) return `Strict mode is on: ${label(p.key)} stays blocked.`;
         if (a.on && b.minutes > a.minutes) return `Strict mode is on: ${label(p.key)}'s daily time can only go down.`;
+        if (a.on && p.opens && a.all && !b.all) return `Strict mode is on: ${label(p.key)} keeps blocking every video.`;
     }
     if (!scheduleWithin(cur.schedule, next.schedule)) return 'Strict mode is on: the schedule can only get longer.';
     if (!cur.friction.apps.every((k) => next.friction.apps.includes(k)))
