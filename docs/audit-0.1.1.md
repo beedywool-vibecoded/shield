@@ -334,3 +334,15 @@ middle and last row). "Not stretched" and "centred" are differences (0 = exact).
 | dialog | form gap             | 16        | 16       | Pass |
 | dialog | fields               | 16        | 16       | Pass |
 | dialog | actions side by side | 8         | 8        | Pass |
+
+## On the phone (Pixel, Instagram 457 in Spanish, YouTube), release build 0.1.1
+
+Recordings and frames in `screenshots/0.1.1/phone/` (ignored by git).
+
+| Check                                | Result | What                                                                                                                                                                                                                          |
+| ------------------------------------ | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| YouTube, Shorts tab                  | Pass   | Blocked within a few frames; the block screen fades in on the surface, the cookie slides in from the right turning into the clover, "Shorts blocked" / "YouTube", fades out on YouTube's Home (`shorts-*.png`, `full-*.png`). |
+| Instagram, a reel opened from Search | Pass   | Plays (still playing after 10 s, `ig-1-reel-from-search.png`, `ig-2-still-playing-7s.png`).                                                                                                                                   |
+| Instagram, swipe to the next reel    | Pass   | The next item shows for a moment, then "Reels blocked" and back on the Search grid (`ig-swipe-*.png`).                                                                                                                        |
+| Instagram, Reels tab                 | Pass   | Blocked, lands on Messages behind the block screen (`ig-reels-tab-*.png`).                                                                                                                                                    |
+| Install over 0.1.0                   | Pass   | `adb install -r` (same key); the accessibility service stayed on.                                                                                                                                                             |
