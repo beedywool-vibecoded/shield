@@ -18,8 +18,9 @@
     <string name="key_unknown">This tag isn\'t one of your keys.</string>
     <string name="admin_explanation">While strict mode is on, Shield can\'t be uninstalled.</string>
     <string name="admin_disable_warning">Shield can be uninstalled after this.</string>
-    <string name="friction_title">Take a breath</string>
-    <string name="friction_wait">Breathe in, breathe out.</string>
+    <string name="friction_in">Breathe in</string>
+    <string name="friction_out">Breathe out</string>
+    <string name="friction_left">%1$s opens in %2$d s</string>
     <string name="friction_ready">Still want to open %1$s?</string>
     <string name="friction_open">Open %1$s</string>
     <string name="friction_later">Not now</string>

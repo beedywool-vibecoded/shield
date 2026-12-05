@@ -92,6 +92,7 @@ class Engine(
 
     private var lastPkg: String? = null
     private val lastSeen = mutableMapOf<String, Long>()
+    private val frictionAt = mutableMapOf<String, Long>()
     private val passUntil = mutableMapOf<String, Long>()
     private var lastAction = Long.MIN_VALUE / 2
     private var lastTab = Long.MIN_VALUE / 2
@@ -131,8 +132,11 @@ class Engine(
         val effects = mutableListOf<Effect>()
         val prev = lastPkg
         val prevSeen = lastSeen[e.pkg] ?: 0L
-        lastPkg = e.pkg
-        lastSeen[e.pkg] = now
+        // Only a window coming to the front (or the home screen showing) says which app is in front:
+        // an app left a moment ago keeps sending content and scroll events, and counting those kept it
+        // "open", so its next opening (within openGapMs) skipped the wait screen
+        if (e.type == EventType.WINDOW_STATE || e.pkg in launchers) lastPkg = e.pkg
+        if (lastPkg == e.pkg) lastSeen[e.pkg] = now
         if (p == null) {
             // Another listened package (launcher, Settings): the short-video time stops here
             closeUsage(now)
@@ -148,6 +152,7 @@ class Engine(
                 if (needsFriction(p, e.pkg, now)) {
                     // Coming back from the wait screen through Recents counts as opening again
                     lastPkg = null
+                    frictionAt[e.pkg] = now
                     effects += Effect.Friction(e.pkg, p)
                     return Noted(effects, false)
                 }
@@ -163,6 +168,8 @@ class Engine(
         val c = config
         if (!c.enabled || p.key !in c.friction.apps) return false
         if (now < pausedUntil) return false
+        // The app's own window settling behind the wait screen just started: one wait screen, not two
+        if (now - (frictionAt[pkg] ?: Long.MIN_VALUE / 2) < 1500) return false
         return now >= (passUntil[pkg] ?: 0L)
     }
 

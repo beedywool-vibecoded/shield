@@ -147,6 +147,27 @@ class EngineTest {
         assertEquals(2, e.stats.peek("2026-12-02", Platform.INSTAGRAM).opens)
     }
 
+    @Test fun anAppLeftKeepsSendingEventsYetItsNextOpeningWaits() {
+        val home = "com.google.android.apps.nexuslauncher"
+        val e = engine(Config(friction = Friction(setOf("instagram"), 10)))
+        e.launchers = setOf(home)
+        assertTrue(e.note(Event(EventType.WINDOW_STATE, IG), 1000).effects.single() is Effect.Friction)
+        e.grantPass(IG, 12_000)
+        assertTrue(e.note(Event(EventType.WINDOW_STATE, IG), 12_500).effects.isEmpty())
+        // Home, then Instagram's window still sends a few updates from behind
+        e.note(Event(EventType.WINDOW_STATE, home), 20_000)
+        e.note(Event(EventType.CONTENT, IG), 20_200)
+        e.note(Event(EventType.SCROLLED, IG), 20_300)
+        // Opened again a minute later: the pass is over, it waits
+        assertTrue(e.note(Event(EventType.WINDOW_STATE, IG), 80_000).effects.single() is Effect.Friction)
+    }
+
+    @Test fun oneWaitScreenWhenTheAppsWindowSettlesBehindIt() {
+        val e = engine(Config(friction = Friction(setOf("instagram"), 10)))
+        assertTrue(e.note(Event(EventType.WINDOW_STATE, IG), 1000).effects.single() is Effect.Friction)
+        assertTrue(e.note(Event(EventType.WINDOW_STATE, IG), 1600).effects.isEmpty())
+    }
+
     @Test fun backToTheAppThroughRecentsAfterTheWaitScreenWaitsAgain() {
         val e = engine(Config(friction = Friction(setOf("instagram"), 10)))
         assertTrue(e.note(Event(EventType.WINDOW_STATE, IG), 1000).effects.single() is Effect.Friction)

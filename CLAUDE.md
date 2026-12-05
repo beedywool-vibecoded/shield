@@ -89,7 +89,12 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
   blending radii; no androidx.graphics.shapes) on the kit's springs (`ui/KitMotion`), in Google Sans
   Flex (`ui/KitFont`, ASCII TrueType cut from the kit's file by `tools/build-native-font.mjs`). One
   ValueAnimator, views made once, the window only while it shows, a hard stop. Settings → Block
-  screen → Show plays it (`Shield.showBlockScreen`).
+  screen → Show plays it (`Shield.showBlockScreen`). The wait screen (`FrictionActivity`) uses the
+  same pieces: the drifting shapes, a shape that breathes (8 s: grows and morphs cookie into flower,
+  back), turning slowly around the breathing figure, "Breathe in" / "Breathe out" in time with it,
+  the countdown in the line, "Open <app>" with the app's own icon. An app counts as opened when its
+  window comes to the front after another app's (or the launcher's) window: content and scroll
+  events from an app just left don't keep it "open".
 - **Videos you open** (`AppRule.all`, Instagram, TikTok, Facebook: `Platform.opens`): false (default)
   lets one video opened on purpose play (the detectors' `Verdict.allowed`, with the act to leave it);
   true makes the engine leave it like the feed. Turning it on tightens, off loosens (strict mode).
