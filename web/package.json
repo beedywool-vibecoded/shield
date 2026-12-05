@@ -12,7 +12,7 @@
         "sync": "cap sync android"
     },
     "dependencies": {
-        "@beedywool/kit": "https://github.com/beedywool-vibecoded/kit/releases/download/v0.3.11/beedywool-kit-0.3.11.tgz",
+        "@beedywool/kit": "https://github.com/beedywool-vibecoded/kit/releases/download/v0.5.2/beedywool-kit-0.5.2.tgz",
         "@capacitor/android": "^9.1.0",
         "@capacitor/app": "^9.0.2",
         "@capacitor/core": "^9.1.0",
