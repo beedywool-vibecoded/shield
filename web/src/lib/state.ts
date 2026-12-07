@@ -19,6 +19,7 @@ export const tagNote = reactive({ missing: '' });
 export async function takeLaunch(go: (path: string) => void) {
     try {
         const l = await Shield.takeLaunch();
+        if (l.path) return go(l.path);
         if (!l.tab) return;
         tagNote.missing = l.missing ?? '';
         go(`/settings/${l.tab}`);

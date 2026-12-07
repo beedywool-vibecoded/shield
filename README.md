@@ -19,6 +19,12 @@ the next one are blocked) or be blocked too: **Shield → Videos you open**.
 - **Pause 5 minutes** when you need it.
 - **Wait before opening**: an optional breathing screen before chosen apps open.
 - **Stats**: blocks, minutes watched and app opens, today and over 7 days.
+- **Screen time report** (off by default, Settings → General): the whole phone's screen time, week
+  by week (the last 4 ISO weeks) or day by day, like Digital Wellbeing's weekly report: screen time
+  with the usual for each weekday, screen balance (screen on and off while awake), peak hours and
+  top apps, each against last week. On Monday a notification and a Home card bring last week's;
+  **Share** makes a story-sized image of the week to copy or send. Needs **Usage access** (Android
+  asks in its settings) and notifications.
 - **Strict mode**: a PIN guards every change, settings can only get stricter, Shield can't be
   turned off or uninstalled, and an **NFC key tag** you paired turns strict mode on and off. Lost the
   tag? An emergency unlock turns it off after 24 hours (you can cancel it).
@@ -50,6 +56,12 @@ Shield blocks nothing until its accessibility service is on.
 
 Shield listens only to the five apps (and, in strict mode, to Settings), reads their screen only
 when they change it, and sends nothing anywhere.
+
+### Screen time report (usage access)
+
+Turn on **Settings → General → Screen time report**: Android asks for notifications, then opens its
+**Usage access** list: turn on Shield. Android keeps its usage events about a week, so Shield keeps
+a small summary of each day itself (10 weeks); the report starts with the days Android still had.
 
 ### Uninstall protection (device admin)
 

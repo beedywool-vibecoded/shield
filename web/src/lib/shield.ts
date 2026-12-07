@@ -46,6 +46,46 @@ export interface Status {
     appNames: Record<string, string>;
     /** Blocks today per mode id */
     modeBlocks: Record<string, number>;
+    report: ReportStatus;
+}
+
+/** The screen-time report's settings and what it needs */
+export interface ReportStatus {
+    on: boolean;
+    /** The Monday notification's time, minutes after midnight */
+    minute: number;
+    /** Usage access is granted */
+    access: boolean;
+    /** Notifications are allowed */
+    notify: boolean;
+    /** Last week ("2026-W49") while its report wasn't opened: Home's "Last week" card; '' otherwise */
+    unseen: string;
+}
+
+/** One day's screen time as Shield keeps it (core/Usage.kt DaySummary) */
+export interface DayUsage {
+    /** Screen time, ms */
+    t: number;
+    /** Per local hour 0..23, ms */
+    h: number[];
+    /** Per app (package), ms: apps used a minute or more */
+    a: Record<string, number>;
+    /** The awake span: from, to (epoch ms; 0 when the screen never came on) */
+    f: number;
+    e: number;
+    /** Screen on inside the awake span, ms */
+    on: number;
+}
+
+export interface ReportData {
+    /** Every kept day and today, by "2026-12-07" */
+    days: Record<string, DayUsage>;
+    today: string;
+    /** The first day Shield knows ('' before the first read) */
+    since: string;
+    /** The apps' names, by package */
+    labels: Record<string, string>;
+    access: boolean;
 }
 
 /** One app of the phone, for the mode editor's list */
@@ -77,8 +117,8 @@ export type ScanOp = { op: 'pair'; name: string } | { op: 'unlock' };
 
 export interface ShieldPlugin {
     status(): Promise<Status>;
-    /** Where a key tag tapped with Shield closed sent it, once (strict mode couldn't turn on: what's missing) */
-    takeLaunch(): Promise<{ tab?: string; missing?: string }>;
+    /** Where Shield was sent, once: a key tag tapped with Shield closed (the tab, what's missing), the Monday notification (a path) */
+    takeLaunch(): Promise<{ tab?: string; missing?: string; path?: string }>;
     /** Every day kept: { "2026-12-05": { instagram: { b, ms, o } } } and today's key */
     stats(): Promise<{ days: Record<string, Partial<Record<PlatformKey, DayCounts>>>; today: string }>;
     /** Rejects 'pin' (strict mode: type the PIN) or 'strict' (it would loosen) */
@@ -87,6 +127,19 @@ export interface ShieldPlugin {
     resume(): Promise<Status>;
     /** The phone's apps a mode may block, with their icons (only while the mode editor is open) */
     apps(): Promise<{ apps: PhoneApp[] }>;
+    /** The screen-time report: turn on or off, the Monday notification's time */
+    setReport(o: { on?: boolean; minute?: number }): Promise<Status>;
+    openUsageAccess(): Promise<void>;
+    /** Asks for notifications (Android 13+), or opens Shield's notification settings once refused */
+    allowNotifications(): Promise<{ granted: boolean }>;
+    /** The day summaries (missing days are read from Android first) */
+    report(): Promise<ReportData>;
+    /** The icons of the apps the report shows, PNG data URLs by package */
+    reportIcons(o: { pkgs: string[] }): Promise<{ icons: Record<string, string> }>;
+    /** A week's report was opened: Home's card goes */
+    reportSeen(o: { week: string }): Promise<Status>;
+    /** The report's image (a PNG data URL) to the clipboard or the share sheet */
+    shareImage(o: { data: string; action: 'copy' | 'share' }): Promise<void>;
     /** Opens a 5-minute session for changes in strict mode; rejects 'wrong' or 'wait' */
     unlockPin(o: { pin: string }): Promise<Status>;
     setPin(o: { pin: string }): Promise<Status>;

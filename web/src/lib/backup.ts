@@ -1,5 +1,5 @@
 // The backup file (Settings → General → Backup): Shield's settings in one JSON file, modes too (by
-// package name). Key tags, the PIN and strict mode stay on the phone (a key belongs to its tag).
+// package name), and the screen-time report's switch and time (not its days). Key tags, the PIN and strict mode stay on the phone (a key belongs to its tag).
 // Importing goes through the same door as any change: in strict mode it needs the PIN and may only
 // make Shield stricter.
 // No Vue here: node tests import it.
@@ -17,15 +17,24 @@ import {
     type PlatformKey,
 } from './config.ts';
 
+/** The screen-time report's settings (its day summaries stay on the phone) */
+export interface ReportBackup {
+    on: boolean;
+    /** The Monday notification's time, minutes after midnight */
+    minute: number;
+}
+
 export interface Backup {
     app: 'shield';
     version: 1;
     saved: string;
     config: Config;
+    /** Older backups have none */
+    report?: ReportBackup;
 }
 
-export function makeBackup(config: Config, now = new Date()): Backup {
-    return { app: 'shield', version: 1, saved: now.toISOString(), config };
+export function makeBackup(config: Config, report?: ReportBackup, now = new Date()): Backup {
+    return { app: 'shield', version: 1, saved: now.toISOString(), config, ...(report ? { report } : {}) };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -106,7 +115,14 @@ export function parseBackup(text: string): Backup {
         },
         modes: parseModes(c.modes),
     };
-    return { app: 'shield', version: 1, saved: typeof data.saved === 'string' ? data.saved : '', config };
+    const r = isObj(data.report) ? data.report : null;
+    return {
+        app: 'shield',
+        version: 1,
+        saved: typeof data.saved === 'string' ? data.saved : '',
+        config,
+        ...(r ? { report: { on: r.on === true, minute: num(r.minute, 9 * 60, 0, 1439) } } : {}),
+    };
 }
 
 /** The backup's file name: shield-2026-12-05.json */

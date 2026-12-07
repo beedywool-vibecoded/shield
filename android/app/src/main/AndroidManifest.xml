@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Beacon's control permission (docs/shield-intent.md). Declared by both apps with the same
          signature level: whichever is installed first defines it, and only apps signed with the same
@@ -17,6 +18,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Installing an update downloaded from the releases (Android asks each time) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- The screen-time report (off by default): the phone's screen time, granted in Android's
+         "Usage access" settings, and the Monday notification -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Not required: without NFC, strict mode's key tags can't be used, the rest works -->
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
@@ -134,6 +141,11 @@
                 <action android:name="casa.mignon.shield.action.LIST_MODES" />
             </intent-filter>
         </receiver>
+
+        <!-- The screen-time report's one weekly alarm (inexact, only while the report is on) -->
+        <receiver
+            android:name=".report.ReportReceiver"
+            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -3,9 +3,10 @@
 Shield is an Android app that blocks short-video feeds: Instagram Reels, YouTube Shorts, TikTok's
 feeds, Facebook Reels and Snapchat Spotlight. The rest of each app stays open. Per-app switches,
 a daily allowance per app, a schedule, a 5-minute pause, an optional wait screen before chosen apps
-open, daily stats, **modes** that block whole apps from opening (by hand, on a schedule or from a
-Beacon tag), and a **strict mode** that only an NFC key tag turns off. **Phone only**: no
-server, no sign-in, everything stays on the phone.
+open, daily stats, a **screen-time report** of the whole phone (weekly, opt-in), **modes** that
+block whole apps from opening (by hand, on a schedule or from a Beacon tag), and a **strict mode**
+that only an NFC key tag turns off. **Phone only**: no server, no sign-in, everything stays on the
+phone.
 
 It is a **Capacitor** app built like its sibling **Beacon** (`../beacon`): the UI is the owner's app
 template on the kit, **`@beedywool/kit`** ([beedywool-vibecoded/kit](https://github.com/beedywool-vibecoded/kit)),
@@ -21,20 +22,23 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
 | Path                                                  | What                                                                                                                                                        |
 | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `web/src/app.ts`, `main.ts`, `icons.ts`, `styles.css` | Name, mark, sections, theme; the kit's install (`pwa: false`, no sign-in, `updates` from GitHub releases)                                                   |
-| `web/src/views/`                                      | Shield (home, with the Modes card), Limits, Stats, Settings (the kit's `SettingsPage`, no-auth: General, then Strict, Access, Backup tabs)                  |
+| `web/src/views/`                                      | Shield (home, with the Modes card), Limits, Stats, Report, Settings (the kit's `SettingsPage`, no-auth: General, then Strict, Access, Backup tabs)          |
 | `web/src/components/`                                 | PIN dialogs, the "hold your key tag" dialog, `ModesCard` (Home) and `ModeDialog` (a mode's editor: name, icon, apps, schedule)                              |
 | `web/src/lib/config.ts`                               | The settings' shape (a contract with `core/Config.kt`) and "only stricter" (mirrors `core/Policy.kt`)                                                       |
 | `web/src/lib/shield.ts`, `shieldFake.ts`              | The bridge's interface (`registerPlugin('Shield')`); the browser's stand-in (dev, screenshots, `window.shieldFake`)                                         |
 | `web/src/lib/state.ts`, `keyScan.ts`, `themeSync.ts`  | The status from native, PIN prompts around changes; key tag scans; the theme's colors sent to native                                                        |
 | `web/src/lib/stats.ts`, `backup.ts`                   | Stats sums; the backup file (Settings → Backup)                                                                                                             |
+| `web/src/lib/report.ts`, `reportStore.ts`, `bento.ts` | The report's numbers (ISO weeks, averages, balance, peaks, top apps, changes); its data and icons while open; the week's 1080 × 1920 image (canvas)         |
+| `web/src/components/report/`, `LastWeekCard.vue`      | The report's charts (week bars, hour bars, peak grid), headline, app icon, share dialog; Home's "Last week" card                                            |
 | `android/app/src/main/assets/rules.json`              | **Every detection rule** (view ids, words, thresholds), versioned                                                                                           |
 | `…/shield/detect/`                                    | Pure Kotlin: `Node` (abstract tree), one detector per app, `SingleAllow`, the strict-mode `Guard`, `Rules`                                                  |
-| `…/shield/core/`                                      | Pure Kotlin: `Engine` (events → effects), `Config`, `Policy`, `Modes` (on now, blocking, listened apps, strict, Beacon), `Stats`, `Strict`                  |
+| `…/shield/core/`                                      | Pure Kotlin: `Engine` (events → effects), `Config`, `Policy`, `Modes` (on now, blocking, listened apps, strict, Beacon), `Stats`, `Strict`, `Usage`         |
+| `…/shield/report/`                                    | The report's Android side: `Report` (usage access, the kept day summaries, the weekly alarm, the notification), `ReportReceiver` (the alarm)                |
 | `…/shield/service/`                                   | `ShieldService` (accessibility service), `AndroidNode`, `BlockOverlay` (the full-screen block screen)                                                       |
 | `…/shield/ui/`                                        | The kit for native views: `KitShapes` (shapes.ts's polar shapes and their morph), `KitMotion` (motion.ts's springs), `KitFont`, `MorphShapeView`            |
 | `…/shield/`                                           | `ShieldPlugin` (bridge), `State` (SharedPreferences), `FrictionActivity` (wait screen), `KeyActivity`, `ControlReceiver` (Beacon), `AdminReceiver`, `Theme` |
 | `…/shield/nfc/`                                       | `Ndef` (Beacon's encoder, own package), `KeyRecord`, `KeyTagOps` (pair / read a key tag)                                                                    |
-| `android/app/src/test/`                               | JVM tests: fixture trees per app, engine (limits, schedule, pause, wait screen), modes, strict mode, keys, PIN                                              |
+| `android/app/src/test/`                               | JVM tests: fixture trees per app, engine (limits, schedule, pause, wait screen), modes, strict mode, keys, PIN, usage (screen time, weeks, alarm)           |
 | `android/app/build.gradle`                            | Version from `web/package.json`, release signing from `BEACONSHIELD_*` properties, R8 + resource shrink                                                     |
 | `tools/build-app-icons.mjs`, `screenshots.mjs`        | Favicon and adaptive icon (shape at 55 %); screenshots with the fake bridge                                                                                 |
 | `tools/spacing.mjs`, `build-native-font.mjs`          | Every screenshot measured against design.md's spacing; the kit's font as TrueType for the native screens (`assets/fonts`)                                   |
@@ -121,6 +125,36 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
   and "pause" are refused in strict mode (a toast says so). A pause is the
   app's own (`State.pausedUntil`, the Home countdown), decided by `core/RemotePause`; ignored when
   Shield is off; turning on or off clears it.
+- **Screen-time report** (`State.report`: on, the Monday time, the week last opened and the week last
+  told; off by default; Settings → General): the whole phone's screen time from `UsageStatsManager`
+  (usage access, `PACKAGE_USAGE_STATS`). `core/Usage.kt` turns events into day summaries (total, 24
+  hours, apps used a minute or more, the awake span and the screen-on time in it):
+    - **Screen time** = time an app is in front (`ACTIVITY_RESUMED` until its `PAUSED` / `STOPPED`,
+      another app's `RESUMED`, `SCREEN_NON_INTERACTIVE` or `DEVICE_SHUTDOWN`), cut to the screen-on
+      spans, split at each local hour and midnight. Launchers and System UI don't count (as Digital
+      Wellbeing), every other app does, Shield too. Android 8 (no screen events): app time only.
+    - **Awake span**: the end of the night (the longest screen-off stretch of 3 h or more ending
+      between midnight and noon; none: the first screen-on) to the day's last screen-off (now for
+      today). Screen balance = screen on inside it, and the rest of it as screen off.
+    - Android keeps events about a week, so `report/Report.kt` keeps finished days in
+      `files/usage-days.json` (70 days, `since` = the first day Android still had whole) and reads
+      only missing days and today: when the Report page opens (`Shield.report()`), when the weekly
+      alarm rings, once when the service connects. Off the main thread.
+    - The web side (`lib/report.ts`) does the weeks (Monday first, ISO numbers), daily averages over
+      the days with data, the weekday's usual (4 weeks), peak hours (buckets 0–15 / 15–30 / 30–45 /
+      45–60 min), top apps, and every change against last week or the same weekday last week.
+      Icons: 96 px PNGs of the apps shown, read when the page opens (`reportIcons`), never stored.
+    - **Monday**: one inexact RTC alarm a week (`setAndAllowWhileIdle`, no exact-alarm permission)
+      at the chosen time, armed only while the report is on, re-armed when Shield opens, when the
+      service connects (after a boot: no boot receiver) and by its receiver; a week missed (phone
+      off) is caught up once. `ReportReceiver` fills, posts "Your week: 2 h 47 min a day, −12 min"
+      (channel `weekly_report`, low importance; a tap opens `/report?week=…` through `takeLaunch`'s
+      `path`) and re-arms. Home's "Last week" card shows from Monday until that week's report is
+      opened (`Status.report.unseen`, `reportSeen`). Turned on mid-week: last week counts as told.
+    - **Share**: `lib/bento.ts` draws the week (theme roles, the kit's font and shapes) on a canvas;
+      `shareImage` writes it to `cache/report/` (FileProvider) and copies it (`ClipData.newUri`) or
+      opens the share sheet. The backup carries the switch and the time, not the days.
+    - With the report on, the nav has five sections: Report joins the bar, Settings goes in the hub.
 - **Updates**: the kit's About card checks the latest GitHub release (`githubReleaseUpdater`); the APK
   is downloaded (redirects followed by hand, GitHub hosts only) and Android's installer opens
   (`Shield.installApk`, `REQUEST_INSTALL_PACKAGES`, FileProvider).
@@ -144,9 +178,16 @@ Battery comes first: Shield runs all day on the owner's phone.
   the check (`NodeScope`).
 - **Minutes from event times**, a gap capped at 30 s. Schedules (modes' too) and the emergency timer
   are checked when something happens, never by an alarm. A mode decides on the package alone.
-- **No foreground service, no wakelock, no WorkManager or JobScheduler, no alarms, no boot receiver,
-  no usage access.** Android keeps an enabled accessibility service alive. Receivers: Beacon's
-  control broadcast (its mode list too: no content provider) and the device admin only.
+- **No foreground service, no wakelock, no WorkManager or JobScheduler, no boot receiver.** Android
+  keeps an enabled accessibility service alive. Receivers: Beacon's control broadcast (its mode list
+  too: no content provider), the device admin, and the report's weekly alarm.
+- **One exception, the screen-time report** (the owner's choice, opt-in): usage access, and exactly
+  **one inexact alarm a week** (RTC, not a wakeup, not exact, no `SCHEDULE_EXACT_ALARM`), only while
+  the report is on, cancelled when off. Its receiver reads the missing days, posts one
+  notification, re-arms and ends (`goAsync`, one thread). Nothing else of the report runs in the
+  background: no polling, no job, no foreground service; day summaries are filled lazily (page
+  open, the alarm, once at service connect), only days not kept yet, off the main thread. No other
+  alarm, ever.
 - **The WebView never runs in the background.** The block screen and the wait screen are native views;
   `FrictionActivity` and `KeyActivity` never load the WebView. NFC reader mode runs only while the app
   waits for a tag in front.
@@ -171,7 +212,8 @@ Battery comes first: Shield runs all day on the owner's phone.
 - Store or log a key tag's secret, or compare key hashes with an early exit.
 - Let strict mode be loosened by another path (backup import, Beacon, a web call): every write goes
   through the same native checks.
-- Add a polling loop, a foreground service, a wakelock, an alarm or a "keep alive" worker.
+- Add a polling loop, a foreground service, a wakelock, an alarm or a "keep alive" worker (the
+  report's one weekly alarm is the only one; never a second, never an exact one).
 - Hard-code a color, use a browser control where a kit component exists, let something pop in, or
   write UI text that explains how the app works inside (the kit's design.md, §7, §9, §14).
 

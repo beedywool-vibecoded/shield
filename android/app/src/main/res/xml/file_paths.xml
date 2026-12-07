@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the downloaded update is shared, with Android's installer (ShieldPlugin.installApk) -->
+<!-- Only the downloaded update (Android's installer, ShieldPlugin.installApk) and the report's image
+     (the clipboard or the app it's shared with, ShieldPlugin.shareImage) are shared -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <cache-path name="report" path="report/" />
 </paths>

@@ -25,8 +25,12 @@ import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
+import com.getcapacitor.PermissionState
 import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.getcapacitor.annotation.Permission
+import com.getcapacitor.annotation.PermissionCallback
+import casa.mignon.shield.report.Report
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -39,7 +43,11 @@ import java.net.URL
  *
  * Battery: NFC reader mode only while a key scan waits and Shield is in front, like Beacon.
  */
-@CapacitorPlugin(name = "Shield")
+@CapacitorPlugin(
+    name = "Shield",
+    // The screen-time report's Monday notification (Android 13+ asks; older phones just show it)
+    permissions = [Permission(alias = "notifications", strings = [android.Manifest.permission.POST_NOTIFICATIONS])],
+)
 class ShieldPlugin : Plugin() {
     private var pending: PluginCall? = null
     private var pendingOp: String? = null
@@ -88,6 +96,17 @@ class ShieldPlugin : Plugin() {
             .put("today", today)
             .put("appNames", names)
             .put("modeBlocks", modeBlocks)
+            .put("report", reportStatus())
+    }
+
+    private fun reportStatus(): JSObject {
+        val r = State.report
+        return JSObject()
+            .put("on", r.on)
+            .put("minute", r.minute)
+            .put("access", Report.hasAccess(context))
+            .put("notify", Report.notificationsOn(context))
+            .put("unseen", Report.unseenWeek(context) ?: "")
     }
 
     private fun labelOf(pkg: String): String? = runCatching {
@@ -104,7 +123,10 @@ class ShieldPlugin : Plugin() {
         val l = launch
         launch = null
         val out = JSObject()
-        if (l != null) {
+        if (l != null && l.startsWith("/")) {
+            // The Monday notification: the report on last week
+            out.put("path", l)
+        } else if (l != null) {
             out.put("tab", l.substringBefore(':'))
             out.put("missing", l.substringAfter(':', ""))
         }
@@ -147,6 +169,133 @@ class ShieldPlugin : Plugin() {
     fun resume(call: PluginCall) {
         State.setPaused(0)
         call.resolve(status())
+    }
+
+    // ---- The screen-time report (report/Report.kt) ----
+
+    /** `{ on?, minute? }`: turning it on arms the weekly alarm, off cancels it. */
+    @PluginMethod
+    fun setReport(call: PluginCall) {
+        val cur = State.report
+        val on = call.getBoolean("on") ?: cur.on
+        val minute = (call.getInt("minute") ?: cur.minute).coerceIn(0, 1439)
+        // Turned on mid-week: last week counts as told, the first notification is next Monday's
+        val told = if (on && !cur.on) Report.lastWeek() else cur.notifiedWeek
+        State.setReport(cur.copy(on = on, minute = minute, notifiedWeek = told))
+        Report.arm(context)
+        if (on && !cur.on) Report.fillSoon(context)
+        call.resolve(status())
+    }
+
+    @PluginMethod
+    fun openUsageAccess(call: PluginCall) {
+        // Straight to Shield's own switch where the phone allows it (Android 10+), else the list
+        val own = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}"))
+        try {
+            startOutside(own)
+        } catch (e: Exception) {
+            startOutside(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+        }
+        call.resolve()
+    }
+
+    /** Asks for the notification permission (Android 13+), or opens Shield's notification settings once refused. */
+    @PluginMethod
+    fun allowNotifications(call: PluginCall) {
+        if (Report.notificationsOn(context)) return call.resolve(JSObject().put("granted", true))
+        if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.DENIED) {
+            return requestPermissionForAlias("notifications", call, "onNotifications")
+        }
+        startOutside(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+        call.resolve(JSObject().put("granted", false))
+    }
+
+    @PermissionCallback
+    private fun onNotifications(call: PluginCall) {
+        call.resolve(JSObject().put("granted", Report.notificationsOn(context)))
+    }
+
+    /**
+     * The kept day summaries and today's, with the apps' names: `{ days, today, since, labels, access }`.
+     * Fills the missing days first, on a worker thread.
+     */
+    @PluginMethod
+    fun report(call: PluginCall) {
+        Thread {
+            try {
+                val (store, today) = Report.fill(context)
+                val days = JSObject()
+                store.days.forEach { (k, v) -> days.put(k, JSONObject(v.toJson().toString())) }
+                today?.let { days.put(it.day, JSONObject(it.toJson().toString())) }
+                val labels = JSObject()
+                (store.days.values + listOfNotNull(today)).flatMap { it.apps.keys }.toSet().forEach { pkg ->
+                    labels.put(pkg, labelOf(pkg) ?: pkg.substringAfterLast('.'))
+                }
+                call.resolve(
+                    JSObject()
+                        .put("days", days)
+                        .put("today", java.time.LocalDate.now().toString())
+                        .put("since", store.since ?: "")
+                        .put("labels", labels)
+                        .put("access", Report.hasAccess(context)),
+                )
+            } catch (e: Exception) {
+                call.reject("The screen time could not be read.", "io")
+            }
+        }.start()
+    }
+
+    /** The icons of the apps the report shows (96 px PNG data URLs), read when it opens; nothing kept. */
+    @PluginMethod
+    fun reportIcons(call: PluginCall) {
+        val pkgs = call.getArray("pkgs")?.toList<String>().orEmpty().take(40)
+        Thread {
+            val pm = context.packageManager
+            val icons = JSObject()
+            pkgs.forEach { pkg -> runCatching { icons.put(pkg, iconUrl(pm.getApplicationIcon(pkg))) } }
+            call.resolve(JSObject().put("icons", icons))
+        }.start()
+    }
+
+    /** A week's report was opened: Home's "Last week" card goes, and so does its notification. */
+    @PluginMethod
+    fun reportSeen(call: PluginCall) {
+        val week = call.getString("week").orEmpty()
+        val r = State.report
+        if (Regex("""\d{4}-W\d{2}""").matches(week) && week > (r.seenWeek ?: "")) {
+            State.setReport(r.copy(seenWeek = week))
+            Report.cancelNotification(context)
+            Report.arm(context)
+        }
+        call.resolve(status())
+    }
+
+    /** The report's image (a PNG, base64): `action` "copy" puts it on the clipboard, "share" opens the share sheet. */
+    @PluginMethod
+    fun shareImage(call: PluginCall) {
+        val data = call.getString("data")?.substringAfter("base64,") ?: return call.reject("No image.", "io")
+        val action = call.getString("action") ?: "share"
+        try {
+            val dir = File(context.cacheDir, "report").apply { mkdirs() }
+            val file = File(dir, "shield-week.png")
+            file.writeBytes(android.util.Base64.decode(data, android.util.Base64.DEFAULT))
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val label = context.getString(R.string.report_image)
+            if (action == "copy") {
+                val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                cm.setPrimaryClip(android.content.ClipData.newUri(context.contentResolver, label, uri))
+            } else {
+                val send = Intent(Intent.ACTION_SEND)
+                    .setType("image/png")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                send.clipData = android.content.ClipData.newRawUri(label, uri)
+                activity.startActivity(Intent.createChooser(send, null))
+            }
+            call.resolve()
+        } catch (e: Exception) {
+            call.reject("The image could not be shared.", "io")
+        }
     }
 
     // ---- The apps a mode may block (only while the picker is open) ----

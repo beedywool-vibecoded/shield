@@ -16,6 +16,12 @@ export const router = createRouter({
         },
         { path: '/stats', name: 'stats', component: () => import('./views/StatsView.vue'), meta: { title: 'Stats' } },
         {
+            path: '/report',
+            name: 'report',
+            component: () => import('./views/ReportView.vue'),
+            meta: { title: 'Report' },
+        },
+        {
             path: '/settings/:tab?',
             name: 'settings',
             component: () => import('./views/SettingsView.vue'),

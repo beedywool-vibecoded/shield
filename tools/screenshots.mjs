@@ -2,14 +2,16 @@
 // (web/src/lib/shieldFake.ts) standing in for the phone. One browser, one page at a time.
 //   cd web && npm run build && npx vite preview --port 4173 &
 //   PW_MODULES=<a node_modules with playwright-core> node tools/screenshots.mjs http://localhost:4173 screenshots/0.1.1/all
+// A third argument "report" takes only the screen-time report's shots (and saves its image).
 // Each shot is also measured (tools/spacing.mjs): misses are printed, every check goes to <out>/spacing.json.
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromiumPath, loadChromium } from '../node_modules/@beedywool/kit/tools/browser.mjs';
 import { spacing } from './spacing.mjs';
 
 const BASE = process.argv[2] ?? 'http://localhost:4173';
 const OUT = process.argv[3] ?? 'screenshots/all';
+const ONLY = process.argv[4];
 mkdirSync(OUT, { recursive: true });
 
 const now = Date.now();
@@ -60,6 +62,7 @@ const STRICT = { ...READY, on: true, since: now - 3 * 86400e3 };
 const { chromium } = await loadChromium();
 const browser = await chromium.launch({ executablePath: chromiumPath() });
 let n = 0;
+let p;
 
 /** A fresh context: the fake's state (merged over its defaults), light or dark, phone or wide. */
 async function open({ width = 360, height = 780, dark = false, state = {}, fake = {} } = {}) {
@@ -132,8 +135,68 @@ const dialogEnd = (p) =>
 const tap = (p) => p.evaluate(() => window.shieldFake.tap());
 const dlg = (p) => p.locator('dialog[open]').last();
 
+// The screen-time report: on, with usage access and notifications (the fake's five weeks of days)
+const REPORT = { report: { on: true, minute: 9 * 60, access: true, notify: true, seenWeek: '' } };
+const VIEWS = [
+    [360, 780, false, '360'],
+    [360, 780, true, 'dark-360'],
+    [1200, 900, false, '1200'],
+    [1200, 900, true, 'dark-1200'],
+];
+for (const [w, h, dark, tag] of VIEWS) {
+    // Home with last week's card (shown until the report is opened)
+    p = await open({ width: w, height: h, dark, state: REPORT });
+    await go(p, '/');
+    await settle(p, 1200);
+    await shot(p, `report-home-card-${tag}`);
+    // The report opens on last week; then one day; then the week's image
+    await go(p, '/report');
+    await settle(p, 1200);
+    await shot(p, `report-week-${tag}`);
+    if (tag === '360') await corners(p, 'top apps');
+    await p.locator('.days .chip').nth(3).click();
+    await settle(p, 900);
+    await shot(p, `report-day-${tag}`);
+    await p.locator('.days .chip').first().click();
+    await settle(p, 600);
+    await p.getByRole('button', { name: 'Share' }).click();
+    await p.waitForSelector('dialog[open] img');
+    await settle(p, 900);
+    await shot(p, `report-share-${tag}`, false);
+    if (w === 360) {
+        const src = await dlg(p).locator('img').getAttribute('src');
+        writeFileSync(join(OUT, `bento-${dark ? 'dark' : 'light'}.png`), Buffer.from(src.split(',')[1], 'base64'));
+    }
+    await p.context().close();
+    // Settings: the report's card
+    p = await open({ width: w, height: h, dark, state: REPORT });
+    await go(p, '/settings/general');
+    await settle(p, 1200);
+    await shot(p, `report-settings-${tag}`);
+    await p.context().close();
+}
+// Off (Settings and the page), and on without usage access or notifications
+p = await open();
+await go(p, '/settings/general');
+await settle(p, 1200);
+await shot(p, 'report-settings-off-360');
+await go(p, '/report');
+await shot(p, 'report-off-360');
+await p.context().close();
+p = await open({ state: { report: { ...REPORT.report, access: false, notify: false } } });
+await go(p, '/settings/general');
+await settle(p, 1200);
+await shot(p, 'report-settings-no-access-360');
+await go(p, '/report');
+await shot(p, 'report-no-access-360');
+await p.context().close();
+if (ONLY === 'report') {
+    await browser.close();
+    process.exit(0);
+}
+
 // Home: first run (no accessibility), normal, paused, strict
-let p = await open({ state: { service: false } });
+p = await open({ state: { service: false } });
 await go(p, '/');
 await shot(p, 'home-no-access-360');
 await p.context().close();

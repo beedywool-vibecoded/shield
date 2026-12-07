@@ -4,7 +4,8 @@
 // sets `window.shieldFake` before the app starts: the state, whether a tag touches by itself.
 import { WebPlugin } from '@capacitor/core';
 import { defaultConfig, loosens, PLATFORMS, type Config, type PlatformKey } from './config';
-import type { DayCounts, KeyInfo, PhoneApp, ScanOp, ShieldPlugin, Status } from './shield';
+import type { DayCounts, DayUsage, KeyInfo, PhoneApp, ReportData, ScanOp, ShieldPlugin, Status } from './shield';
+import { addDays, mondayOf, weekKey } from './report';
 
 interface FakeState {
     config: Config;
@@ -16,6 +17,8 @@ interface FakeState {
     days: Record<string, Partial<Record<PlatformKey, DayCounts>>>;
     /** Blocks today per mode id */
     modeBlocks?: Record<string, number>;
+    /** The screen-time report's settings and permissions */
+    report?: { on: boolean; minute: number; access: boolean; notify: boolean; seenWeek: string };
 }
 
 /** A pretend phone's apps (package, name, the hue of its stand-in icon) */
@@ -99,6 +102,62 @@ export function sampleDays(now = Date.now()): FakeState['days'] {
     return days;
 }
 
+/** The phone's local date, "2026-12-07" */
+const localDay = (t = Date.now()) => new Date(t - new Date(t).getTimezoneOffset() * 60e3).toISOString().slice(0, 10);
+
+/** A small deterministic noise in 0..1 per day and salt, so the fake week looks the same in every shot */
+function noise(k: string, salt: number): number {
+    let h = 2166136261 ^ salt;
+    for (const c of k) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    return ((h >>> 0) % 1000) / 1000;
+}
+
+// Minutes per hour of a usual day (a morning look, lunch, the evening's peak), and the apps' shares
+const HOURS = [6, 2, 0, 0, 0, 0, 0, 10, 14, 6, 5, 4, 16, 12, 5, 4, 6, 8, 12, 20, 26, 34, 30, 18];
+const SHARES: [string, number][] = [
+    ['com.instagram.android', 26],
+    ['com.google.android.youtube', 20],
+    ['com.whatsapp', 15],
+    ['com.android.chrome', 10],
+    ['com.reddit.frontpage', 8],
+    ['com.spotify.music', 6],
+    ['com.google.android.gm', 4],
+    ['com.netflix.mediaclient', 4],
+    ['com.google.android.apps.maps', 3],
+    ['com.twitter.android', 3],
+    ['com.duolingo', 1],
+];
+
+/** Five weeks of day summaries up to now: a little less each week, weekends heavier */
+export function sampleUsage(now = Date.now()): Record<string, DayUsage> {
+    const today = localDay(now);
+    const out: Record<string, DayUsage> = {};
+    const midnight = new Date(now);
+    midnight.setHours(0, 0, 0, 0);
+    const doneToday = (now - midnight.getTime()) / 3600e3;
+    for (let i = 34; i >= 0; i--) {
+        const k = addDays(today, -i);
+        const wd = (new Date(`${k}T12:00:00Z`).getUTCDay() + 6) % 7;
+        const scale = (1 + i * 0.012) * (wd >= 5 ? 1.18 : 1) * (0.85 + noise(k, 1) * 0.3);
+        const h = HOURS.map((m, hour) => {
+            if (i === 0 && hour >= doneToday) return 0;
+            return Math.round(Math.min(58, m * scale * (0.7 + noise(k, hour + 7) * 0.6)) * 60e3);
+        });
+        const t = h.reduce((a, b) => a + b, 0);
+        const sum = SHARES.reduce((a, [, w]) => a + w, 0);
+        const a: Record<string, number> = {};
+        for (const [pkg, w] of SHARES) {
+            const ms = Math.round((t * w * (0.7 + noise(k, w) * 0.6)) / sum);
+            if (ms >= 60e3) a[pkg] = ms;
+        }
+        const day0 = new Date(`${k}T00:00:00`).getTime();
+        const f = day0 + (6.8 + noise(k, 3)) * 3600e3;
+        const e = i === 0 ? now : day0 + (23 + noise(k, 4) * 0.8) * 3600e3;
+        out[k] = { t, h, a, f, e, on: Math.round(Math.min(e - f, t * 1.22)) };
+    }
+    return out;
+}
+
 export class FakeShield extends WebPlugin implements ShieldPlugin {
     private s: FakeState;
     private ctl: FakeControl;
@@ -172,8 +231,79 @@ export class FakeShield extends WebPlugin implements ShieldPlugin {
                     )
                 ),
                 modeBlocks: this.s.modeBlocks ?? {},
+                report: this.reportStatus(),
             })
         ) as Status;
+    }
+
+    private get rep() {
+        this.s.report ??= { on: false, minute: 9 * 60, access: false, notify: false, seenWeek: '' };
+        return this.s.report;
+    }
+
+    private reportStatus(): Status['report'] {
+        const r = this.rep;
+        const last = weekKey(addDays(mondayOf(localDay()), -7));
+        return {
+            on: r.on,
+            minute: r.minute,
+            access: r.access,
+            notify: r.notify,
+            unseen: r.on && r.access && r.seenWeek !== last ? last : '',
+        };
+    }
+
+    async setReport(o: { on?: boolean; minute?: number }) {
+        Object.assign(
+            this.rep,
+            o.on === undefined ? {} : { on: o.on },
+            o.minute === undefined ? {} : { minute: o.minute }
+        );
+        this.save();
+        return this.status();
+    }
+    async openUsageAccess() {
+        this.rep.access = true;
+        this.save();
+    }
+    async allowNotifications() {
+        this.rep.notify = true;
+        this.save();
+        return { granted: true };
+    }
+    async report(): Promise<ReportData> {
+        // Android takes a moment to read the week
+        await new Promise((r) => setTimeout(r, 250));
+        const access = this.rep.access;
+        return {
+            days: access ? sampleUsage() : {},
+            today: localDay(),
+            since: access ? addDays(localDay(), -34) : '',
+            labels: Object.fromEntries(FAKE_APPS.map(([pkg, label]) => [pkg, label])),
+            access,
+        };
+    }
+    async reportIcons(o: { pkgs: string[] }) {
+        const icons: Record<string, string> = {};
+        for (const [pkg, label, hue] of FAKE_APPS) if (o.pkgs.includes(pkg)) icons[pkg] = fakeIcon(label, hue);
+        return { icons };
+    }
+    async reportSeen(o: { week: string }) {
+        if (o.week > this.rep.seenWeek) this.rep.seenWeek = o.week;
+        this.save();
+        return this.status();
+    }
+    /** The browser: the image as a download (a copy too, where the browser lets a page write images) */
+    async shareImage(o: { data: string; action: 'copy' | 'share' }) {
+        if (o.action === 'copy' && navigator.clipboard && 'ClipboardItem' in window) {
+            const blob = await (await fetch(o.data)).blob();
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            return;
+        }
+        const a = document.createElement('a');
+        a.href = o.data;
+        a.download = 'shield-week.png';
+        a.click();
     }
 
     async stats() {

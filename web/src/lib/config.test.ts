@@ -142,17 +142,24 @@ test('stats add up per app and per day', () => {
 
 test('a backup reads back, other files are refused', () => {
     const c = edit(defaultConfig(), (x) => (x.apps.tiktok.minutes = 30));
-    const b = makeBackup(c, new Date('2026-12-05T10:00:00Z'));
+    const b = makeBackup(c, undefined, new Date('2026-12-05T10:00:00Z'));
     assert.deepEqual(parseBackup(JSON.stringify(b)).config, c);
+    assert.equal(parseBackup(JSON.stringify(b)).report, undefined);
+    // The report's switch and time come back, a broken time falls back to 9:00
+    const r = makeBackup(c, { on: true, minute: 8 * 60 + 30 });
+    assert.deepEqual(parseBackup(JSON.stringify(r)).report, { on: true, minute: 510 });
+    const odd = JSON.parse(JSON.stringify(r)) as { report: { minute: unknown } };
+    odd.report.minute = 'soon';
+    assert.deepEqual(parseBackup(JSON.stringify(odd)).report, { on: true, minute: 540 });
     assert.equal(backupName(new Date('2026-12-05T10:00:00Z')), 'shield-2026-12-05.json');
     assert.throws(() => parseBackup('nope'), /not a Shield backup/);
     assert.throws(() => parseBackup('{"app":"beacon"}'), /not a Shield backup/);
     assert.throws(() => parseBackup('{"app":"shield","version":2}'), /newer Shield/);
-    const odd = parseBackup(
+    const weird = parseBackup(
         '{"app":"shield","version":1,"config":{"apps":{"instagram":{"minutes":9999}},"friction":{"apps":["x","tiktok"],"seconds":7}}}'
     );
-    assert.equal(odd.config.apps.instagram.minutes, 240);
-    assert.deepEqual(odd.config.friction, { apps: ['tiktok'], seconds: 10 });
+    assert.equal(weird.config.apps.instagram.minutes, 240);
+    assert.deepEqual(weird.config.friction, { apps: ['tiktok'], seconds: 10 });
 });
 
 // ---- Modes ----

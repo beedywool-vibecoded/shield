@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { APP, NAV } from './app.ts';
+import { APP, NAV, nav } from './app.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -15,6 +15,14 @@ test('the page title and the Capacitor config carry the name', () => {
 
 test('every section fits the bottom bar: no hub', () => {
     assert.ok(NAV.length <= 4);
+});
+
+test('with the report, four sections stay in the bar and the hub holds Settings', () => {
+    const n = nav(true);
+    assert.equal(n.length, 5);
+    assert.equal(n.filter((s) => s.mobile !== false).length, 4);
+    assert.equal(n.find((s) => s.mobile === false)?.to, '/settings');
+    assert.equal(nav(false), NAV);
 });
 
 test('no service worker in the Capacitor app', () => {

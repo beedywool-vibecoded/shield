@@ -3,6 +3,7 @@ package casa.mignon.shield
 import android.content.Context
 import android.content.SharedPreferences
 import casa.mignon.shield.core.Config
+import casa.mignon.shield.core.ReportSettings
 import casa.mignon.shield.core.Stats
 import casa.mignon.shield.core.Strict
 import org.json.JSONObject
@@ -21,6 +22,7 @@ object State {
     private const val KEY_TOGGLE = "lastKeyToggle"
     private const val STATS = "stats"
     private const val THEME = "theme"
+    private const val REPORT = "report"
 
     private var prefs: SharedPreferences? = null
     private val listeners = mutableListOf<() -> Unit>()
@@ -31,6 +33,9 @@ object State {
     var pausedUntil = 0L
         private set
     lateinit var stats: Stats
+        private set
+    /** The screen-time report's settings (report/Report.kt) */
+    var report = ReportSettings()
         private set
 
     /** Until when the PIN typed in the UI lets settings change (memory only: gone when Shield closes) */
@@ -45,6 +50,7 @@ object State {
         strictRaw = Strict.parse(p.getString(STRICT, null))
         pausedUntil = p.getLong(PAUSED, 0)
         stats = Stats.parse(p.getString(STATS, null))
+        report = ReportSettings.parse(p.getString(REPORT, null))
     }
 
     /** Strict mode now: a due emergency unlock turns it off (and is saved) the first time it is read. */
@@ -74,6 +80,14 @@ object State {
     fun setStrict(s: Strict) {
         strictRaw = s
         save(STRICT, s.toJson().toString())
+        tell()
+    }
+
+    @Synchronized
+    fun setReport(r: ReportSettings) {
+        if (r == report) return
+        report = r
+        save(REPORT, r.toJson().toString())
         tell()
     }
 

@@ -12,7 +12,7 @@ import ConfirmDialog from '@beedywool/kit/components/ConfirmDialog.vue';
 import { pageKey as keyOf } from '@beedywool/kit/lib/settingsTabs';
 import PinDialog from './components/PinDialog.vue';
 import HoldKeyDialog from './components/HoldKeyDialog.vue';
-import { NAV } from './app';
+import { nav } from './app';
 import { refresh, state, takeLaunch } from './lib/state';
 import { syncTheme } from './lib/themeSync';
 
@@ -37,7 +37,7 @@ onMounted(() => {
 
 <template>
     <div v-if="!state.loaded" class="boot"><ShapeLoader /></div>
-    <AppShell v-else :nav="NAV">
+    <AppShell v-else :nav="nav(Boolean(state.status?.report?.on))">
         <RouterView v-slot="{ Component }">
             <Transition name="page" mode="out-in" @after-leave="pageLeft">
                 <component :is="Component" :key="pageKey" />

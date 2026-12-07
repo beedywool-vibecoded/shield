@@ -32,6 +32,8 @@ import casa.mignon.shield.detect.Rules
  *   at most every `throttleMs` (one pending Handler callback, never a loop), and one delayed re-check
  *   after an action or when an allowance runs out.
  * - No foreground service, no wakelock, no alarm, no receiver: with the screen off, events stop.
+ *   (The screen-time report's one weekly alarm is armed again here: the service is bound again
+ *   after a boot, so no boot receiver is needed.)
  */
 class ShieldService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
@@ -55,6 +57,9 @@ class ShieldService : AccessibilityService() {
         instance = this
         State.listen(onChange)
         apply()
+        // The screen-time report, when on: its weekly alarm, and the day summaries brought up to date once
+        casa.mignon.shield.report.Report.arm(this)
+        casa.mignon.shield.report.Report.fillSoon(this)
     }
 
     /** The config, strict mode or the pause changed: tell the engine and listen to what is needed now. */

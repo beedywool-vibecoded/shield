@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Settings: the kit's page without sign-in, in tabs (/settings/<tab>). General is the kit's:
-// Appearance (with the block screen's preview) and About (the GitHub releases check). Then Shield's:
+// Appearance (with the block screen's preview) and About (the GitHub releases check), with Shield's
+// screen-time report (on, usage access, notifications, Monday's time). Then Shield's:
 // Strict (PIN, key tags, turn on; off only with a key tag or the 24-hour emergency unlock), Access
 // (accessibility, uninstall protection, NFC) and Backup (the settings as one file). Strict mode
 // applies on every tab: the native side refuses anything that loosens.
@@ -16,8 +17,9 @@ import { confirmAction, confirmDelete } from '@beedywool/kit/lib/confirm';
 import { now, shortLeft } from '@beedywool/kit/lib/format';
 import NewPinDialog from '@/components/NewPinDialog.vue';
 import { Shield, bridgeError, type KeyInfo } from '@/lib/shield';
-import { guarded, state, tagNote } from '@/lib/state';
-import { PLATFORMS } from '@/lib/config';
+import { guarded, refresh, state, tagNote } from '@/lib/state';
+import { PLATFORMS, fromClock, toClock } from '@/lib/config';
+import SwitchRow from '@beedywool/kit/components/SwitchRow.vue';
 import { holdKey } from '@/lib/keyScan';
 import { backupName, makeBackup, parseBackup } from '@/lib/backup';
 
@@ -119,12 +121,42 @@ function previewBlock() {
     void Shield.showBlockScreen({ app: on?.key ?? 'youtube' }).catch((e) => toast(bridgeError(e).message, true));
 }
 
+// The screen-time report: on asks for notifications, then usage access (Android's list opens)
+const rep = computed(() => s.value.report);
+async function setReport(o: { on?: boolean; minute?: number }, done?: string) {
+    try {
+        state.status = await Shield.setReport(o);
+        if (done) toast(done);
+    } catch (e) {
+        toast(bridgeError(e).message, true);
+    }
+}
+const reportOn = computed({
+    get: () => rep.value.on,
+    set: (v) => void turnReport(v),
+});
+async function turnReport(on: boolean) {
+    await setReport({ on }, on ? undefined : 'Report off.');
+    if (!on) return;
+    if (!rep.value.notify) await allowNotifications();
+    if (!rep.value.access) void Shield.openUsageAccess();
+}
+async function allowNotifications() {
+    await Shield.allowNotifications().catch(() => null);
+    await refresh();
+}
+function setReportTime(v: string) {
+    const m = fromClock(v);
+    if (m !== null && m !== rep.value.minute) void setReport({ minute: m }, `Monday at ${toClock(m)}.`);
+}
+
 // Backup
 const busy = ref(false);
 async function exportBackup() {
     busy.value = true;
     try {
-        const text = JSON.stringify(makeBackup(s.value.config), null, 2);
+        const r = s.value.report;
+        const text = JSON.stringify(makeBackup(s.value.config, { on: r.on, minute: r.minute }), null, 2);
         const { saved } = await Shield.saveFile({ name: backupName(), text });
         if (saved) toast('Backup saved.');
     } catch {
@@ -145,7 +177,8 @@ async function importBackup() {
             'Replace'
         );
         if (!ok) return;
-        await guarded(() => Shield.setConfig({ config: backup.config }), 'Backup restored.');
+        const done = await guarded(() => Shield.setConfig({ config: backup.config }), 'Backup restored.');
+        if (done && backup.report) await setReport(backup.report);
     } catch (e) {
         toast(e instanceof Error ? e.message : bridgeError(e).message, true);
     } finally {
@@ -167,6 +200,74 @@ async function importBackup() {
                     <Icon name="play" :size="18" /> Show
                 </button>
             </div>
+        </template>
+        <template #general>
+            <section class="card stack">
+                <div class="card-head">
+                    <Icon name="report" />
+                    <h2>Screen time report</h2>
+                </div>
+                <div>
+                    <div class="linked">
+                        <SwitchRow
+                            v-model="reportOn"
+                            label="Weekly report"
+                            :hint="reportOn ? 'In Report, and on Monday.' : 'Your screen time, week by week.'"
+                            icon="report"
+                        />
+                    </div>
+                    <M3Reveal :show="reportOn">
+                        <div class="rows rep-rows">
+                            <div class="setting">
+                                <Icon name="usage" :size="20" class="muted" />
+                                <div class="grow">
+                                    <div>Usage access</div>
+                                    <div class="muted small">
+                                        {{ rep.access ? 'On.' : 'Off: needed to read your screen time.' }}
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    class="btn st"
+                                    :class="rep.access ? 'btn-tonal' : 'btn-filled'"
+                                    @click="Shield.openUsageAccess()"
+                                >
+                                    {{ rep.access ? 'Settings' : 'Turn on' }}
+                                </button>
+                            </div>
+                            <div class="setting">
+                                <Icon name="bell" :size="20" class="muted" />
+                                <div class="grow">
+                                    <div>Monday notification</div>
+                                    <div class="muted small">
+                                        {{
+                                            rep.notify
+                                                ? `Last week's report at ${toClock(rep.minute)}.`
+                                                : 'Notifications are off.'
+                                        }}
+                                    </div>
+                                </div>
+                                <button
+                                    v-if="!rep.notify"
+                                    type="button"
+                                    class="btn btn-tonal st"
+                                    @click="allowNotifications"
+                                >
+                                    Allow
+                                </button>
+                                <label v-else class="tf time">
+                                    <span class="lbl">Time</span>
+                                    <input
+                                        type="time"
+                                        :value="toClock(rep.minute)"
+                                        @change="setReportTime(($event.target as HTMLInputElement).value)"
+                                    />
+                                </label>
+                            </div>
+                        </div>
+                    </M3Reveal>
+                </div>
+            </section>
         </template>
         <template #tab-strict>
             <div class="cols">
@@ -466,6 +567,17 @@ async function importBackup() {
 }
 .lead {
     margin: 0;
+}
+/* The report's rows fold in under its switch (one block with it): the space above them is inside the fold */
+.rep-rows {
+    padding-top: 12px;
+}
+.rep-rows > .setting:first-child {
+    border-top: none;
+}
+.time {
+    width: 136px;
+    flex: none;
 }
 /* The remove button's icon, not its 40 px circle, lines up with the switches' edge */
 .key-row {

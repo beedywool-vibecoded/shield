@@ -38,6 +38,14 @@ export const ICONS = {
     sport: 'fitness_center',
     family: 'family_restroom',
     drive: 'directions_car',
+    // The screen-time report: its section, cards, changes and the usage access row
+    report: 'insights',
+    balance: 'contrast',
+    trendUp: 'trending_up',
+    trendDown: 'trending_down',
+    trendFlat: 'trending_flat',
+    usage: 'data_usage',
+    week: 'date_range',
 } as const satisfies IconMap;
 
 declare module '@beedywool/kit/lib/icons' {

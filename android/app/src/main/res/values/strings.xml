@@ -28,4 +28,7 @@
     <string name="friction_ready">Still want to open %1$s?</string>
     <string name="friction_open">Open %1$s</string>
     <string name="friction_later">Not now</string>
+    <string name="report_channel">Weekly report</string>
+    <string name="report_title">Your week</string>
+    <string name="report_image">Shield: your week</string>
 </resources>

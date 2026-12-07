@@ -26,5 +26,18 @@ export const NAV: NavItem[] = [
     { to: '/settings', label: 'Settings', icon: 'settings' },
 ];
 
+/**
+ * With the screen-time report on, a fifth section after Stats. Five don't fit the phone's bottom bar
+ * (four at most): Settings, the one opened least, goes in the hub's menu there; the rail shows all five.
+ */
+export function nav(report: boolean): NavItem[] {
+    if (!report) return NAV;
+    return [
+        ...NAV.slice(0, 3),
+        { to: '/report', label: 'Report', icon: 'report' },
+        { to: '/settings', label: 'Settings', icon: 'settings', mobile: false },
+    ];
+}
+
 /** No notifications, nothing to tell the Launcher: the kit's defaults, under Shield's own keys */
 export const THEME: ThemeConfig = { storageKey: 'shield' };
