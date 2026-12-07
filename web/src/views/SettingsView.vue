@@ -3,7 +3,7 @@
 // Appearance (with the block screen's preview) and About (the GitHub releases check), with Shield's
 // screen-time report (on, usage access, notifications, Monday's time). Then Shield's:
 // Strict (PIN, key tags, turn on; off only with a key tag or the 24-hour emergency unlock), Access
-// (accessibility, uninstall protection, NFC) and Backup (the settings as one file). Strict mode
+// (accessibility, uninstall protection, NFC, usage access, notifications) and Backup (the settings as one file). Strict mode
 // applies on every tab: the native side refuses anything that loosens.
 import { computed, ref } from 'vue';
 import Icon from '@beedywool/kit/components/Icon.vue';
@@ -502,6 +502,40 @@ async function importBackup() {
                                 @click="Shield.openNfcSettings()"
                             >
                                 {{ s.nfc.enabled ? 'Settings' : 'Turn on' }}
+                            </button>
+                        </div>
+                        <div class="setting">
+                            <Icon name="usage" :size="20" class="muted" />
+                            <div class="grow">
+                                <div>Usage access</div>
+                                <div class="muted small">
+                                    {{ rep.access ? 'On.' : 'Off: the screen-time report needs it.' }}
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                class="btn st"
+                                :class="rep.access || !rep.on ? 'btn-tonal' : 'btn-filled'"
+                                @click="Shield.openUsageAccess()"
+                            >
+                                {{ rep.access ? 'Settings' : 'Turn on' }}
+                            </button>
+                        </div>
+                        <div class="setting">
+                            <Icon name="bell" :size="20" class="muted" />
+                            <div class="grow">
+                                <div>Notifications</div>
+                                <div class="muted small">
+                                    {{ rep.notify ? 'On.' : "Off: Monday's report needs them." }}
+                                </div>
+                            </div>
+                            <button
+                                v-if="!rep.notify"
+                                type="button"
+                                class="btn btn-tonal st"
+                                @click="allowNotifications"
+                            >
+                                Allow
                             </button>
                         </div>
                     </section>
