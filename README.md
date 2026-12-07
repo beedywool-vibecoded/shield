@@ -23,7 +23,7 @@ the next one are blocked) or be blocked too: **Shield → Videos you open**.
   by week (the last 4 ISO weeks) or day by day, like Digital Wellbeing's weekly report: screen time
   with the usual for each weekday, screen balance (screen on and off while awake), peak hours and
   top apps, each against last week. On Monday a notification and a Home card bring last week's;
-  **Share** makes a story-sized image of the week to copy or send. Needs **Usage access** (Android
+  **Share** makes a tall image of the week (every card, the peak hours grid, the top 5 apps) to copy or send. Needs **Usage access** (Android
   asks in its settings) and notifications.
 - **Strict mode**: a PIN guards every change, settings can only get stricter, Shield can't be
   turned off or uninstalled, and an **NFC key tag** you paired turns strict mode on and off. Lost the

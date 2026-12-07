@@ -54,8 +54,9 @@ async function send(action: 'copy' | 'share') {
 /* Story size (9:16), as tall as the screen allows */
 .preview img {
     display: block;
-    height: min(56vh, 520px);
-    aspect-ratio: 1080 / 1920;
+    height: min(60vh, 640px);
+    width: auto;
+    max-width: 100%;
     border-radius: 16px;
     background: var(--sch);
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);

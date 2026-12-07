@@ -1,9 +1,9 @@
-// The report's shareable image: a story-sized (1080 × 1920) bento of rounded tiles in the theme's
+// The report's shareable image: a tall (1080 wide, as high as its tiles) bento of rounded tiles in the theme's
 // colors (the kit's roles, read from the page, light or dark as the app is), in the kit's font, with
 // a few of the kit's shapes behind. Drawn on a canvas while the app is open; the PNG goes to the
 // native side (Shield.shareImage) for the clipboard or the share sheet.
 import { shapePath } from '@beedywool/kit/lib/shapes';
-import { dayShort, duration, hourLabel, type Balance, type Peak, type WeekDay } from './report';
+import { bucket, dayLabel, dayShort, duration, hourLabel, type Balance, type Peak, type WeekDay } from './report';
 
 export interface BentoInput {
     /** "Week 49" */
@@ -14,16 +14,16 @@ export interface BentoInput {
     /** The daily average's change from last week, ms; null without last week */
     delta: number | null;
     days: WeekDay[];
-    /** The top 3 apps: name, icon (a data URL or ''), time */
+    /** The top apps (up to 5): name, icon (a data URL or ''), the week's time */
     top: { label: string; icon: string; ms: number }[];
+    /** ms per hour, per weekday (null: no data that day) */
+    grid: (number[] | null)[];
     peak: Peak | null;
     balance: Balance | null;
-    /** Feeds and apps Shield blocked that week */
-    blocks: number;
 }
 
 export const BENTO_W = 1080;
-export const BENTO_H = 1920;
+
 const FONT = "'Google Sans Flex', 'Google Sans', 'Roboto Flex', system-ui, sans-serif";
 const ICONS = "'Material Symbols Rounded'";
 
@@ -128,37 +128,53 @@ export async function renderBento(b: BentoInput): Promise<string> {
         document.fonts.load(`40px ${ICONS}`),
     ]).catch(() => {});
     const c = roles();
+    const icons = await Promise.all(b.top.slice(0, 5).map((a) => image(a.icon)));
+
+    // Every size first, so the canvas is exactly as high as the tiles
+    const pad = 72; // page edge
+    const gap = 28; // between tiles
+    const P = 56; // inside a tile
+    const inner = BENTO_W - pad * 2;
+    const half = (inner - gap) / 2;
+    const apps = b.top.slice(0, 5);
+    const H = {
+        head: 300,
+        hero: 380,
+        pair: 270,
+        chart: 560,
+        peak: 640,
+        apps: P + 60 + Math.max(1, apps.length) * 112 + P - 16,
+        balance: 330,
+    };
+    const height = pad + H.head + H.hero + H.pair + H.chart + H.peak + H.apps + H.balance + gap * 6 + pad;
+
     const cv = document.createElement('canvas');
     cv.width = BENTO_W;
-    cv.height = BENTO_H;
+    cv.height = height;
     const g = cv.getContext('2d');
     if (!g) throw new Error('No canvas.');
     g.textBaseline = 'alphabetic';
 
-    // The page and a few of the kit's shapes behind the tiles
+    // The page, and the kit's shapes behind the header only (never between tiles)
     g.fillStyle = c.surface;
-    g.fillRect(0, 0, BENTO_W, BENTO_H);
-    shape(g, 'cookie', 930, 150, 300, c.pc, 0.75);
-    shape(g, 'flower', 120, 1860, 260, c.secc, 0.9);
-    shape(g, 'sunny', 1040, 1180, 150, c.tc, 0.6);
-
-    const pad = 64;
-    const gap = 28;
-    const inner = BENTO_W - pad * 2;
+    g.fillRect(0, 0, BENTO_W, height);
+    shape(g, 'cookie', 940, 150, 190, c.pc, 0.4);
+    shape(g, 'flower', 740, 250, 70, c.tc, 0.3);
 
     // Header: the brand, the week, its dates
+    let y = pad;
     g.save();
     g.letterSpacing = '6px';
-    text(g, 'SHIELD', pad, 118, 32, c.onSv, 600);
+    text(g, 'SHIELD', pad, y + 40, 32, c.onSv, 600);
     g.restore();
-    text(g, b.title, pad, 222, 100, c.onSurface, 500);
-    text(g, b.range, pad, 284, 42, c.onSv);
+    text(g, b.title, pad, y + 150, 104, c.onSurface, 500);
+    text(g, b.range, pad, y + 216, 42, c.onSv);
+    y += H.head;
 
     // Hero: the daily average and its change
-    let y = 324;
-    tile(g, pad, y, inner, 330, c.pc, 56);
-    text(g, 'Daily screen time', pad + 56, y + 84, 38, c.onPc, 500);
-    text(g, b.avg == null ? 'No data' : duration(b.avg), pad + 52, y + 216, 128, c.onPc, 500, inner - 100);
+    tile(g, pad, y, inner, H.hero, c.pc, 56);
+    text(g, 'Daily screen time', pad + P, y + P + 34, 38, c.onPc, 500);
+    text(g, b.avg == null ? 'No data' : duration(b.avg), pad + P - 4, y + 216, 128, c.onPc, 500, inner - P * 2);
     if (b.delta != null && b.avg != null) {
         const m = Math.round(Math.abs(b.delta) / 60e3);
         const name = m === 0 ? 'trending_flat' : b.delta < 0 ? 'trending_down' : 'trending_up';
@@ -167,130 +183,219 @@ export async function renderBento(b: BentoInput): Promise<string> {
                 ? 'Same as last week'
                 : `${duration(Math.abs(b.delta))} ${b.delta < 0 ? 'less' : 'more'} than last week`;
         g.font = `500 34px ${FONT}`;
-        const w = g.measureText(words).width + 56 + 40 + 28;
+        const w = g.measureText(words).width + 48 + 24 + 40;
         g.save();
         g.globalAlpha = 0.14;
-        tile(g, pad + 52, y + 248, w, 56, c.onPc, 28);
+        tile(g, pad + P, y + H.hero - P - 56, w, 56, c.onPc, 28);
         g.restore();
-        icon(g, name, pad + 72, y + 290, 36, c.onPc);
-        text(g, words, pad + 120, y + 288, 34, c.onPc, 500);
+        icon(g, name, pad + P + 20, y + H.hero - P - 14, 36, c.onPc);
+        text(g, words, pad + P + 72, y + H.hero - P - 16, 34, c.onPc, 500);
     }
+    y += H.hero + gap;
 
-    // The week's bars, the usual behind them, the average as a dashed line
-    y += 330 + gap;
-    const chartH = 440;
-    tile(g, pad, y, inner, chartH, c.sc, 56);
-    text(g, 'Every day', pad + 56, y + 76, 36, c.onSv, 500);
-    const top = y + 118;
-    const base = y + chartH - 96;
+    // Two facts: the week's total and its busiest day
+    const known = b.days.filter((d) => d.ms != null);
+    const total = known.reduce((a, d) => a + (d.ms ?? 0), 0);
+    const most = known.reduce<WeekDay | null>((m, d) => (m == null || (d.ms ?? 0) > (m.ms ?? 0) ? d : m), null);
+    const fact = (x: number, fill: string, ink: string, label: string, value: string, line: string) => {
+        tile(g, x, y, half, H.pair, fill, 56);
+        text(g, label, x + P - 8, y + P + 26, 32, ink, 500, half - P * 2);
+        let size = 64;
+        g.font = `500 ${size}px ${FONT}`;
+        while (size > 40 && g.measureText(value).width > half - P * 2) g.font = `500 ${(size -= 2)}px ${FONT}`;
+        text(g, value, x + P - 6, y + P + 112, size, ink, 500, half - P * 2);
+        if (line) text(g, line, x + P - 8, y + H.pair - P + 8, 30, ink, 400, half - P * 2);
+    };
+    fact(pad, c.secc, c.onSecc, 'This week', known.length ? duration(total) : '–', 'Screen time in all');
+    fact(
+        pad + half + gap,
+        c.tc,
+        c.onTc,
+        'Most used day',
+        most?.ms ? dayLabel(most.key).split(',')[0]! : '–',
+        most?.ms ? duration(most.ms) : ''
+    );
+    y += H.pair + gap;
+
+    // The week's bars with their times, the usual behind them, the average as a dashed line
+    tile(g, pad, y, inner, H.chart, c.sc, 56);
+    text(g, 'Every day', pad + P, y + P + 30, 36, c.onSurface, 500);
+    const top = y + P + 80;
+    const base = y + H.chart - P - 104;
     const plotH = base - top;
     const max = Math.max(1, ...b.days.map((d) => Math.max(d.ms ?? 0, d.usual ?? 0)), b.avg ?? 0);
-    const colW = (inner - 112) / 7;
+    const colW = (inner - P * 2) / 7;
     const hatch = stripes(g, c.primary);
-    b.days.forEach((d, i) => {
-        const cx = pad + 56 + colW * i + colW / 2;
-        if (d.usual) {
-            const h = Math.max(8, (d.usual / max) * plotH);
-            g.save();
-            g.globalAlpha = 0.28;
-            tile(g, cx - 44, base - h, 88, h, c.onSv, 24);
-            g.fillStyle = hatch;
-            g.globalAlpha = 0.35;
-            g.beginPath();
-            g.roundRect(cx - 44, base - h, 88, h, 24);
-            g.fill();
-            g.restore();
-        }
-        if (d.ms != null) {
-            const h = Math.max(12, (d.ms / max) * plotH);
-            tile(g, cx - 30, base - h, 60, h, c.primary, 22);
-        }
-        g.textAlign = 'center';
-        text(g, dayShort(d.key).charAt(0), cx, base + 62, 34, c.onSv, 500);
-        g.textAlign = 'left';
-    });
+    const short = (ms: number) => {
+        const m = Math.round(ms / 60e3);
+        return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, '0') : ''}`;
+    };
     if (b.avg) {
         const ay = base - (b.avg / max) * plotH;
         g.save();
         g.strokeStyle = c.onSurface;
-        g.globalAlpha = 0.7;
+        g.globalAlpha = 0.6;
         g.lineWidth = 4;
         g.setLineDash([16, 12]);
         g.beginPath();
-        g.moveTo(pad + 40, ay);
-        g.lineTo(pad + inner - 40, ay);
+        g.moveTo(pad + P - 16, ay);
+        g.lineTo(pad + inner - P + 16, ay);
         g.stroke();
         g.restore();
     }
+    b.days.forEach((d, i) => {
+        const cx = pad + P + colW * i + colW / 2;
+        if (d.usual) {
+            const h = Math.max(8, (d.usual / max) * plotH);
+            g.save();
+            g.globalAlpha = 0.28;
+            tile(g, cx - 42, base - h, 84, h, c.onSv, 24);
+            g.fillStyle = hatch;
+            g.globalAlpha = 0.35;
+            g.beginPath();
+            g.roundRect(cx - 42, base - h, 84, h, 24);
+            g.fill();
+            g.restore();
+        }
+        g.textAlign = 'center';
+        if (d.ms != null) {
+            const h = Math.max(12, (d.ms / max) * plotH);
+            tile(g, cx - 28, base - h, 56, h, c.primary, 22);
+        }
+        text(g, dayShort(d.key).charAt(0), cx, base + 52, 32, c.onSurface, 500);
+        if (d.ms != null) text(g, short(d.ms), cx, base + 96, 28, c.onSv);
+        g.textAlign = 'left';
+    });
+    y += H.chart + gap;
 
-    // Top apps (left), the busiest hour and the screen balance (right)
-    y += chartH + gap;
-    const rowH = 470;
-    const leftW = 568;
-    const rightX = pad + leftW + gap;
-    const rightW = inner - leftW - gap;
-    tile(g, pad, y, leftW, rowH, c.secc, 56);
-    text(g, 'Top apps', pad + 48, y + 76, 36, c.onSecc, 500);
-    const icons = await Promise.all(b.top.map((a) => image(a.icon)));
-    b.top.slice(0, 3).forEach((a, i) => {
-        const ry = y + 116 + i * 116;
+    // Peak hours: hour × day, four shades of minutes used, the busiest hour outlined
+    tile(g, pad, y, inner, H.peak, c.sc, 56);
+    text(g, 'Peak hours', pad + P, y + P + 30, 36, c.onSurface, 500);
+    if (b.peak) {
+        g.textAlign = 'right';
+        text(
+            g,
+            `${hourLabel(b.peak.hour)} · ${duration(b.peak.ms)} a day`,
+            pad + inner - P,
+            y + P + 30,
+            32,
+            c.onSv,
+            500
+        );
+        g.textAlign = 'left';
+    }
+    const labelW = 52;
+    const gx = pad + P + labelW;
+    const gw = inner - P * 2 - labelW;
+    const cell = gw / 24;
+    const rowH = 52;
+    const gy = y + P + 80;
+    // A shade: the primary over the empty cell at 0, 30, 62 or 100 % (the page's PeakGrid mixes)
+    const cellFill = (x: number, cy: number, w: number, h: number, k: number) => {
+        tile(g, x, cy, w, h, c.sch, 6);
+        if (!k) return;
+        g.save();
+        g.globalAlpha = [0, 0.3, 0.62, 1][k]!;
+        tile(g, x, cy, w, h, c.primary, 6);
+        g.restore();
+    };
+    for (let d = 0; d < 7; d++) {
+        const ry = gy + d * rowH;
+        const day = b.days[d];
+        text(g, day ? dayShort(day.key).charAt(0) : '', pad + P, ry + 36, 28, c.onSv, 500);
+        const hours = b.grid[d];
+        for (let h = 0; h < 24; h++) {
+            const x = gx + h * cell + 2;
+            const w = cell - 4;
+            if (!hours) {
+                g.save();
+                g.strokeStyle = c.outlineV;
+                g.setLineDash([6, 6]);
+                g.lineWidth = 2;
+                g.beginPath();
+                g.roundRect(x + 1, ry + 7, w - 2, rowH - 16, 6);
+                g.stroke();
+                g.restore();
+                continue;
+            }
+            cellFill(x, ry + 6, w, rowH - 14, bucket(hours[h] ?? 0));
+        }
+    }
+    if (b.peak) {
+        g.save();
+        g.strokeStyle = c.onSurface;
+        g.lineWidth = 3;
+        g.beginPath();
+        g.roundRect(gx + b.peak.hour * cell, gy, cell, rowH * 7 - 4, 10);
+        g.stroke();
+        g.restore();
+    }
+    const ty = gy + rowH * 7 + 36;
+    g.textAlign = 'center';
+    for (const h of [0, 6, 12, 18, 24]) text(g, String(h), gx + h * cell, ty, 26, c.onSv);
+    g.textAlign = 'left';
+    // Legend: the four shades
+    const ly = ty + 56;
+    const names = ['0–15', '15–30', '30–45', '45–60 min'];
+    let lx = pad + P;
+    names.forEach((n, k) => {
+        cellFill(lx, ly - 24, 28, 28, k);
+        lx += 40 + text(g, n, lx + 40, ly, 26, c.onSv) + 36;
+    });
+    y += H.peak + gap;
+
+    // Top apps: icon, name, time, and a bar against the first
+    tile(g, pad, y, inner, H.apps, c.sc, 56);
+    text(g, 'Top apps', pad + P, y + P + 30, 36, c.onSurface, 500);
+    const first = Math.max(1, apps[0]?.ms ?? 1);
+    apps.forEach((a, i) => {
+        const ry = y + P + 70 + i * 112;
         const img = icons[i];
         g.save();
         g.beginPath();
-        g.roundRect(pad + 48, ry, 92, 92, 28);
+        g.roundRect(pad + P, ry, 84, 84, 26);
         g.clip();
-        if (img) g.drawImage(img, pad + 48, ry, 92, 92);
+        if (img) g.drawImage(img, pad + P, ry, 84, 84);
         else {
             g.fillStyle = c.pc;
-            g.fillRect(pad + 48, ry, 92, 92);
+            g.fillRect(pad + P, ry, 84, 84);
         }
         g.restore();
         if (!img) {
             g.textAlign = 'center';
-            text(g, a.label.charAt(0), pad + 94, ry + 62, 44, c.onPc, 600);
+            text(g, a.label.charAt(0), pad + P + 42, ry + 58, 40, c.onPc, 600);
             g.textAlign = 'left';
         }
-        text(g, a.label, pad + 164, ry + 42, 38, c.onSecc, 500, leftW - 164 - 40);
-        text(g, duration(a.ms), pad + 164, ry + 84, 32, c.onSecc);
+        const tx = pad + P + 112;
+        const tw = inner - P * 2 - 112;
+        g.textAlign = 'right';
+        const tW = text(g, duration(a.ms), pad + inner - P, ry + 36, 32, c.onSv, 500);
+        g.textAlign = 'left';
+        text(g, a.label, tx, ry + 36, 36, c.onSurface, 500, tw - tW - 24);
+        tile(g, tx, ry + 58, tw, 16, c.sch, 8);
+        tile(g, tx, ry + 58, Math.max(16, (tw * a.ms) / first), 16, c.primary, 8);
     });
-    if (!b.top.length) text(g, 'No apps yet', pad + 48, y + 160, 36, c.onSecc);
+    if (!apps.length) text(g, 'No apps yet', pad + P, y + P + 120, 34, c.onSv);
+    y += H.apps + gap;
 
-    const half = (rowH - gap) / 2;
-    tile(g, rightX, y, rightW, half, c.tc, 56);
-    text(g, 'Busiest hour', rightX + 44, y + 70, 32, c.onTc, 500);
-    text(g, b.peak ? hourLabel(b.peak.hour) : '–', rightX + 40, y + 172, 88, c.onTc, 500);
-
-    const by = y + half + gap;
-    tile(g, rightX, by, rightW, half, c.sc, 56);
-    text(g, 'Screen off, awake', rightX + 44, by + 70, 32, c.onSv, 500, rightW - 88);
+    // Screen balance: on and off while awake, a day
+    tile(g, pad, y, inner, H.balance, c.secc, 56);
+    text(g, 'While awake, a day', pad + P, y + P + 30, 36, c.onSecc, 500);
     const bal = b.balance;
-    const share = bal && bal.on + bal.off > 0 ? bal.off / (bal.on + bal.off) : null;
-    text(g, share == null ? '–' : `${Math.round(share * 100)}%`, rightX + 40, by + 160, 80, c.onSurface, 500);
-    if (share != null) {
-        const bw = rightW - 88;
-        tile(g, rightX + 44, by + 184, bw, 18, c.secc, 9);
-        tile(g, rightX + 44, by + 184, Math.max(18, bw * (1 - share)), 18, c.primary, 9);
-    }
-
-    // What Shield blocked that week
-    y += rowH + gap;
-    const lastH = BENTO_H - pad - y;
-    tile(g, pad, y, inner, lastH, c.sch, 56);
-    shape(g, 'cookie', pad + 48 + 56, y + lastH / 2, 58, c.pc);
-    g.textAlign = 'center';
-    icon(g, 'shield', pad + 104, y + lastH / 2 + 24, 48, c.onPc);
-    g.textAlign = 'left';
-    const n = b.blocks;
-    text(
-        g,
-        n === 1 ? '1 block by Shield' : `${n} blocks by Shield`,
-        pad + 196,
-        y + lastH / 2 - 4,
-        44,
-        c.onSurface,
-        500
-    );
-    text(g, 'Short-video feeds and apps', pad + 196, y + lastH / 2 + 44, 32, c.onSv);
+    if (bal && bal.on + bal.off > 0) {
+        const bw = inner - P * 2;
+        const on = bal.on / (bal.on + bal.off);
+        const by = y + P + 74;
+        tile(g, pad + P, by, bw, 28, c.surface, 14);
+        tile(g, pad + P, by, Math.max(28, bw * on), 28, c.primary, 14);
+        const vy = y + H.balance - P - 8;
+        text(g, 'Screen on', pad + P, vy - 50, 30, c.onSecc);
+        text(g, duration(bal.on), pad + P, vy, 46, c.onSecc, 500);
+        g.textAlign = 'right';
+        text(g, 'Screen off', pad + inner - P, vy - 50, 30, c.onSecc);
+        text(g, duration(bal.off), pad + inner - P, vy, 46, c.onSecc, 500);
+        g.textAlign = 'left';
+    } else text(g, 'No data', pad + P, y + P + 120, 40, c.onSecc, 500);
 
     return cv.toDataURL('image/png');
 }

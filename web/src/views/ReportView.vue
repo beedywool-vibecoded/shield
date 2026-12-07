@@ -12,7 +12,7 @@ import ShapeLoader from '@beedywool/kit/components/ShapeLoader.vue';
 import { toast } from '@beedywool/kit/lib/ui';
 import { Shield } from '@/lib/shield';
 import { state } from '@/lib/state';
-import { blocksOn, loadIcons, loadReport, report } from '@/lib/reportStore';
+import { loadIcons, loadReport, report } from '@/lib/reportStore';
 import {
     addDays,
     dayLabel,
@@ -25,6 +25,7 @@ import {
     lastWeeks,
     mondayOfWeek,
     weekDays,
+    weekday,
     weekKey,
     weekLabel,
     weekReport,
@@ -60,12 +61,15 @@ const localToday = () => {
 const today = computed(() => data.value?.today ?? localToday());
 const weeks = computed(() => lastWeeks(today.value, 4));
 
-// The week: the address's, else last week while its report is new (Monday), else this week
+// The week: the address's, else last week while its report is new or on a Monday, else this week
 const monday = computed(() => {
     const q = typeof route.query.week === 'string' ? mondayOfWeek(route.query.week) : null;
     if (q && weeks.value.includes(q)) return q;
     const unseen = rs.value.unseen ? mondayOfWeek(rs.value.unseen) : null;
-    return unseen && weeks.value.includes(unseen) ? unseen : weeks.value[weeks.value.length - 1]!;
+    if (unseen && weeks.value.includes(unseen)) return unseen;
+    // Monday: this week has barely started, last week is the one to read
+    const n = weeks.value.length;
+    return weekday(today.value) === 0 && n > 1 ? weeks.value[n - 2]! : weeks.value[n - 1]!;
 });
 const dayKey = computed(() => {
     const d = route.query.day;
@@ -164,7 +168,7 @@ async function share() {
     if (!w || sharing.value) return;
     sharing.value = true;
     try {
-        const top = w.apps.slice(0, 3);
+        const top = w.apps.slice(0, 5);
         await loadIcons(top.map((a) => a.pkg));
         shareImg.value = await renderBento({
             title: `Week ${isoWeek(w.monday).week}`,
@@ -173,9 +177,9 @@ async function share() {
             delta: diff(w.avg, w.prevAvg),
             days: w.days,
             top: top.map((a) => ({ label: label(a.pkg), icon: report.icons[a.pkg] ?? '', ms: a.ms })),
+            grid: w.grid,
             peak: w.peak,
             balance: w.balance,
-            blocks: await blocksOn(weekDays(w.monday)),
         });
         shareOpen.value = true;
     } catch {

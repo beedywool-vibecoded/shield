@@ -28,7 +28,7 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
 | `web/src/lib/shield.ts`, `shieldFake.ts`              | The bridge's interface (`registerPlugin('Shield')`); the browser's stand-in (dev, screenshots, `window.shieldFake`)                                         |
 | `web/src/lib/state.ts`, `keyScan.ts`, `themeSync.ts`  | The status from native, PIN prompts around changes; key tag scans; the theme's colors sent to native                                                        |
 | `web/src/lib/stats.ts`, `backup.ts`                   | Stats sums; the backup file (Settings → Backup)                                                                                                             |
-| `web/src/lib/report.ts`, `reportStore.ts`, `bento.ts` | The report's numbers (ISO weeks, averages, balance, peaks, top apps, changes); its data and icons while open; the week's 1080 × 1920 image (canvas)         |
+| `web/src/lib/report.ts`, `reportStore.ts`, `bento.ts` | The report's numbers (ISO weeks, averages, balance, peaks, top apps, changes); its data and icons while open; the week's image, 1080 wide (canvas)          |
 | `web/src/components/report/`, `LastWeekCard.vue`      | The report's charts (week bars, hour bars, peak grid), headline, app icon, share dialog; Home's "Last week" card                                            |
 | `android/app/src/main/assets/rules.json`              | **Every detection rule** (view ids, words, thresholds), versioned                                                                                           |
 | `…/shield/detect/`                                    | Pure Kotlin: `Node` (abstract tree), one detector per app, `SingleAllow`, the strict-mode `Guard`, `Rules`                                                  |
@@ -133,6 +133,9 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
       another app's `RESUMED`, `SCREEN_NON_INTERACTIVE` or `DEVICE_SHUTDOWN`), cut to the screen-on
       spans, split at each local hour and midnight. Launchers and System UI don't count (as Digital
       Wellbeing), every other app does, Shield too. Android 8 (no screen events): app time only.
+      Pairing is per activity (`UEvent.cls`): an app moving between its own screens resumes the next
+      before the last stops, so it leaves only when its last resumed activity pauses or stops. A
+      change in counting bumps `UsageStore.VERSION`: an older file is dropped and read again.
     - **Awake span**: the end of the night (the longest screen-off stretch of 3 h or more ending
       between midnight and noon; none: the first screen-on) to the day's last screen-off (now for
       today). Screen balance = screen on inside it, and the rest of it as screen off.
@@ -151,7 +154,9 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
       (channel `weekly_report`, low importance; a tap opens `/report?week=…` through `takeLaunch`'s
       `path`) and re-arms. Home's "Last week" card shows from Monday until that week's report is
       opened (`Status.report.unseen`, `reportSeen`). Turned on mid-week: last week counts as told.
-    - **Share**: `lib/bento.ts` draws the week (theme roles, the kit's font and shapes) on a canvas;
+    - **Share**: `lib/bento.ts` draws the week (theme roles, the kit's font and shapes; 1080 wide, as
+      high as its tiles: daily average, week total and busiest day, every day, the peak hours grid,
+      top 5 apps, screen on / off) on a canvas;
       `shareImage` writes it to `cache/report/` (FileProvider) and copies it (`ClipData.newUri`) or
       opens the share sheet. The backup carries the switch and the time, not the days.
     - With the report on, the nav has five sections: Report joins the bar, Settings goes in the hub.

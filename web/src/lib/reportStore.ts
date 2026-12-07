@@ -37,21 +37,3 @@ export async function loadIcons(pkgs: string[]) {
         // No icons: the rows show the app's first letter
     }
 }
-
-/** Shield's blocks (feeds and modes' apps) on these days, from its daily stats */
-export async function blocksOn(days: string[]): Promise<number> {
-    try {
-        const s = await Shield.stats();
-        let n = 0;
-        for (const k of days) {
-            for (const [key, v] of Object.entries(s.days[k] ?? {})) {
-                if (key === 'modes')
-                    n += Object.values(v as unknown as Record<string, number>).reduce((a, b) => a + b, 0);
-                else n += (v as { b?: number })?.b ?? 0;
-            }
-        }
-        return n;
-    } catch {
-        return 0;
-    }
-}

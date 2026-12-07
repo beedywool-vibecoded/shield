@@ -15,7 +15,8 @@ import kotlin.math.abs
 /** The usage events Shield reads (UsageStatsManager.queryEvents), with no Android in sight. */
 enum class UType { RESUMED, PAUSED, STOPPED, SCREEN_ON, SCREEN_OFF, SHUTDOWN }
 
-data class UEvent(val t: Long, val type: UType, val pkg: String = "")
+/** `cls`: the activity's class (an app moving between its own screens resumes one before the last stops) */
+data class UEvent(val t: Long, val type: UType, val pkg: String = "", val cls: String = "")
 
 /**
  * One day's screen time, as Shield keeps it (Android drops its events after about a week).
@@ -110,12 +111,15 @@ object Usage {
         var onAt = from
         var fg: String? = null
         var fgAt = from
+        // The front app's activities still resumed: it leaves when the last one pauses or stops
+        val live = mutableSetOf<String>()
         var seenApp = false
 
         fun closeApp(t: Long) {
             val p = fg ?: return
             if (p !in excluded && t > fgAt) apps += Span(p, fgAt, t)
             fg = null
+            live.clear()
         }
         fun screenOff(t: Long) {
             // Off with no on seen: the screen was on when the window opened
@@ -129,6 +133,7 @@ object Usage {
                 UType.RESUMED -> {
                     seenApp = true
                     if (fg != e.pkg) { closeApp(e.t); fg = e.pkg; fgAt = e.t }
+                    live += e.cls
                     // An app in front means the screen is on, whatever was (not) said before
                     if (on == null) { on = true; onAt = e.t }
                 }
@@ -136,7 +141,10 @@ object Usage {
                     // The first app event closing an app nobody saw open: it was in front since the start
                     if (!seenApp && fg == null && e.pkg !in excluded && e.t > from) apps += Span(e.pkg, from, e.t)
                     seenApp = true
-                    if (fg == e.pkg) closeApp(e.t)
+                    if (fg == e.pkg) {
+                        live -= e.cls
+                        if (live.isEmpty()) closeApp(e.t)
+                    }
                 }
                 UType.SCREEN_ON -> if (on != true) { on = true; onAt = e.t }
                 UType.SCREEN_OFF -> screenOff(e.t)
@@ -257,13 +265,13 @@ object Usage {
 }
 
 /**
- * Shield's own copy of the day summaries: `{ "v": 1, "since": "2026-11-28", "days": { day: {…} } }`.
+ * Shield's own copy of the day summaries: `{ "v": 2, "since": "2026-11-28", "days": { day: {…} } }`.
  * Only finished days are kept (a finished day never changes); today is computed each time. `since`
  * is the first day Android still had events for: earlier days are unknown, not empty.
  */
 class UsageStore(val days: MutableMap<String, DaySummary> = sortedMapOf(), var since: String? = null) {
     fun toJson(): JSONObject = JSONObject()
-        .put("v", 1)
+        .put("v", VERSION)
         .put("since", since ?: JSONObject.NULL)
         .put("days", JSONObject().also { o -> days.forEach { (k, v) -> o.put(k, v.toJson()) } })
 
@@ -277,13 +285,15 @@ class UsageStore(val days: MutableMap<String, DaySummary> = sortedMapOf(), var s
     companion object {
         /** About 10 weeks: the report's 4 weeks, each with the 4 weeks before it for the weekday averages */
         const val KEEP_DAYS = 70
+        /** Bumped when the way days are counted changes: an older file is dropped and read again (2: per-activity pairing) */
+        const val VERSION = 2
 
         fun parse(text: String?): UsageStore = try {
             val o = JSONObject(text ?: "{}")
-            val d = o.optJSONObject("days") ?: JSONObject()
+            val d = (if (o.optInt("v") == VERSION) o.optJSONObject("days") else null) ?: JSONObject()
             UsageStore(
                 d.keys().asSequence().associateWithTo(sortedMapOf()) { DaySummary.parse(it, d.getJSONObject(it)) },
-                o.optString("since").takeIf { it.isNotEmpty() && it != "null" },
+                o.optString("since").takeIf { it.isNotEmpty() && it != "null" && o.optInt("v") == VERSION },
             )
         } catch (e: Exception) {
             UsageStore()

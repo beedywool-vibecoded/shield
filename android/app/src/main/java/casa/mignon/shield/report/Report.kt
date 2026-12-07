@@ -147,7 +147,7 @@ object Report {
                 SHUTDOWN -> UType.SHUTDOWN
                 else -> null
             } ?: continue
-            out += UEvent(e.timeStamp, type, e.packageName ?: "")
+            out += UEvent(e.timeStamp, type, e.packageName ?: "", e.className ?: "")
         }
         return out
     }

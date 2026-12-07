@@ -43,6 +43,21 @@ class UsageTest {
         assertEquals(40 * min, s.hours[8])
     }
 
+    @Test fun anAppMovingBetweenItsOwnScreensKeepsCounting() {
+        // Instagram-like: the next screen resumes before the last one stops (seen on a Pixel, Android 17)
+        val ig = "com.instagram.android"
+        val s = run(listOf(
+            on(at("09:00")),
+            UEvent(at("09:00"), UType.RESUMED, ig, "Main"),
+            UEvent(at("09:10"), UType.PAUSED, ig, "Main"),
+            UEvent(at("09:10"), UType.RESUMED, ig, "Reel"),
+            UEvent(at("09:11"), UType.STOPPED, ig, "Main"),
+            UEvent(at("09:40"), UType.PAUSED, ig, "Reel"),
+            off(at("09:41")),
+        )).single()
+        assertEquals(40 * min, s.apps[ig])
+    }
+
     @Test fun theScreenGoingOffClosesAnAppThatNeverPaused() {
         val s = run(listOf(on(at("09:00")), res(at("09:00"), "maps"), off(at("09:20")), on(at("10:00")), off(at("10:05")))).single()
         assertEquals(20 * min, s.totalMs)
