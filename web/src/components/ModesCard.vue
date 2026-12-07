@@ -43,13 +43,15 @@ function hint(m: Mode): string {
     return m.schedule ? hours(m.schedule) : `Off · ${apps}`;
 }
 
-function setOn(m: Mode, v: boolean) {
-    void change(
-        (c) => {
-            const x = c.modes.find((y) => y.id === m.id);
-            if (x) x.on = v;
-        },
-        v ? `${m.name} is on.` : `${m.name} is off.`
+// Switched: the native full screen ("Focus on", the mode's icon), like a key tag's, not a toast
+async function setOn(m: Mode, v: boolean) {
+    const done = await change((c) => {
+        const x = c.modes.find((y) => y.id === m.id);
+        if (x) x.on = v;
+    });
+    if (!done) return;
+    void Shield.modeScreen({ name: m.name, on: v, icon: m.icon, apps: m.apps.length }).catch(() =>
+        toast(v ? `${m.name} is on.` : `${m.name} is off.`)
     );
 }
 

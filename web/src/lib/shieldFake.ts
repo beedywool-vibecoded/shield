@@ -431,6 +431,7 @@ export class FakeShield extends WebPlugin implements ShieldPlugin {
     }
     /** The block screen is native: the browser has nothing to show */
     async showBlockScreen() {}
+    async modeScreen() {}
     async setTheme() {}
     async saveFile(o: { name: string; text: string }) {
         const a = document.createElement('a');

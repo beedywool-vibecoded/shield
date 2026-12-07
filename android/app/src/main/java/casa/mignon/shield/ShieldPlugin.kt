@@ -557,6 +557,24 @@ class ShieldPlugin : Plugin() {
         }
     }
 
+    /** A mode switched on or off in Shield: its full screen ([ModeScreen]), over Shield's own window without the service */
+    @PluginMethod
+    fun modeScreen(call: PluginCall) {
+        val name = call.getString("name") ?: return call.reject("No mode.", "bad_input")
+        val on = call.getBoolean("on") ?: false
+        val icon = call.getString("icon")
+        val apps = call.getInt("apps") ?: 0
+        val act = activity ?: return call.reject("Shield isn't open.", "not_ready")
+        act.runOnUiThread {
+            if (!ModeScreen.show(name, on, icon, apps)) {
+                val o = previewOverlay ?: casa.mignon.shield.service.BlockOverlay(act, android.view.WindowManager.LayoutParams.TYPE_APPLICATION)
+                    .also { previewOverlay = it }
+                o.show(ModeScreen.title(name, on), ModeScreen.line(on, apps), ModeScreen.look(on, icon))
+            }
+            call.resolve()
+        }
+    }
+
     override fun handleOnDestroy() {
         previewOverlay?.remove()
         previewOverlay = null

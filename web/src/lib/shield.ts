@@ -155,6 +155,8 @@ export interface ShieldPlugin {
     openNfcSettings(): Promise<void>;
     /** Shows the native block screen over the app (Settings → Block screen); `app` a platform key, default YouTube */
     showBlockScreen(o?: { app?: string }): Promise<void>;
+    /** A mode switched on or off: the native full screen with its name, icon and number of apps */
+    modeScreen(o: { name: string; on: boolean; icon: string; apps: number }): Promise<void>;
     /** The colors the UI shows, for Shield's native screens (block screen, wait screen) */
     setTheme(o: { mode: string; light: Record<string, string>; dark: Record<string, string> }): Promise<void>;
     saveFile(o: { name: string; text: string }): Promise<{ saved: boolean }>;

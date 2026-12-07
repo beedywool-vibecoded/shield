@@ -50,14 +50,17 @@ object Control {
 
     /**
      * Beacon's MODE: turns a mode on, off or flips it ([Modes.switch]). "On" always works; "off" is
-     * refused in strict mode. Returns what to tell the person, or null when the broadcast is broken.
+     * refused in strict mode. Returns what to tell the person in a toast, or null when the broadcast is broken or the mode's screen
+     * showed ([ModeScreen]).
      */
     fun mode(c: Context, ref: String?, state: String?): String? {
         State.init(c)
         return when (val r = Modes.switch(State.config, State.strict.on, ref, state)) {
             is Modes.Switch.Done -> {
                 if (r.config != State.config) State.setConfig(r.config)
-                c.getString(if (r.on) R.string.mode_on else R.string.mode_off, r.mode.name)
+                // Its full screen when the service runs (always, once Shield is set up), else a toast
+                if (ModeScreen.show(r.mode.name, r.on, r.mode.icon, r.mode.apps.size)) null
+                else c.getString(if (r.on) R.string.mode_on else R.string.mode_off, r.mode.name)
             }
             is Modes.Switch.Strict -> c.getString(R.string.strict_mode_stays, r.mode.name)
             Modes.Switch.Unknown -> c.getString(R.string.mode_unknown, ref.orEmpty().trim().take(30))

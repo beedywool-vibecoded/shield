@@ -118,6 +118,11 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
   launcher apps, labels, 96 px PNG icons as data URLs, on a worker thread) is read when the editor
   opens and dropped when it closes; `Status.appNames` carries only the labels of the modes' apps.
   Blocks per mode and day are in the stats (`"modes"` under each day), shown on the mode's row.
+  A mode switched on or off (its switch on Home, or Beacon's `MODE`) shows a short full screen in the
+  key tag screen's look, not a toast (`ModeScreen`: "Focus on" over "5 apps blocked", or "Focus off"
+  over "Apps open again"; cookie into gem or flower around the mode's icon, `ic_mode_*_glyph` from
+  `tools/build-app-icons.mjs`), from the service's overlay; without the service, over Shield's own
+  window (the switch) or a toast (Beacon).
 - **Beacon**: `ControlReceiver` (`SET_ENABLED`, signature permission `casa.mignon.shield.permission.CONTROL`,
   same key as Beacon; `PAUSE` with `EXTRA_MINUTES` 1 to 240; `MODE` with a mode's id or name and
   on / off / toggle; `LIST_MODES`, an ordered broadcast answered with the modes as JSON in the
