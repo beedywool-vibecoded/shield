@@ -53,13 +53,26 @@ object State {
         report = ReportSettings.parse(p.getString(REPORT, null))
     }
 
-    /** Strict mode now: a due emergency unlock turns it off (and is saved) the first time it is read. */
+    /**
+     * Strict mode now ([Strict.settle]): a due emergency unlock, a timer that ran out or a schedule's
+     * window that started or ended changes it (and is saved) the first time it is read. Turned on by
+     * the schedule: blocking turns on and a pause ends, like the Strict tab's button.
+     */
     val strict: Strict
         @Synchronized get() {
-            val s = strictRaw.settle(System.currentTimeMillis())
-            if (s != strictRaw) { strictRaw = s; save(STRICT, s.toJson().toString()); notifyLater() }
+            val now = System.currentTimeMillis()
+            val s = strictRaw.settle(now, clock.minuteOfWeek(now))
+            if (s != strictRaw) {
+                if (s.on && !strictRaw.on) {
+                    if (!config.enabled) { config = config.copy(enabled = true); save(CONFIG, config.toJson().toString()) }
+                    if (pausedUntil > 0) { pausedUntil = 0; prefs?.edit()?.putLong(PAUSED, 0)?.apply() }
+                }
+                strictRaw = s; save(STRICT, s.toJson().toString()); notifyLater()
+            }
             return s
         }
+
+    private val clock = casa.mignon.shield.core.ZoneClock()
 
     private var notifying = false
     private fun notifyLater() {

@@ -66,7 +66,9 @@ class ShieldService : AccessibilityService() {
     private fun apply() {
         val e = engine ?: return
         e.config = State.config
-        e.strictOn = State.strict.on
+        val st = State.strict
+        e.strictOn = st.on
+        e.strictSoon = st.schedule != null || st.until > 0
         e.pausedUntil = State.pausedUntil
         e.launchers = launchers()
         e.excluded = setOfNotNull(packageName, defaultDialer())
@@ -105,6 +107,9 @@ class ShieldService : AccessibilityService() {
         val e = engine ?: return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) return
+        // A strict timer or schedule may have started or ended since: read it again (no alarm) when a
+        // guarded screen (Settings, the installer) shows; a change also reaches apply() through State
+        if (e.strictSoon && e.isGuarded(pkg) && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) e.strictOn = State.strict.on
         val type = event.eventType
         val scrolled = type == AccessibilityEvent.TYPE_VIEW_SCROLLED
         val height = if (scrolled && e.wantsScroll(pkg)) sourceHeight(event) else 0

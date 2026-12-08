@@ -65,6 +65,17 @@ action: [docs/shield-intent.md](docs/shield-intent.md) (the same file as in Beac
   off" is refused too); the service also listens to Settings and the installers and leaves Shield's
   App info, device admin, accessibility and uninstall screens. It ends with a paired key tag, or 24 h
   after "Lost your key?" (cancellable; settled lazily when State is read, no alarm).
+- **Strict mode on a timer or a schedule** (`Strict.until`, `Strict.schedule`; Settings → Strict,
+  `StrictTimeCard`; `Shield.strictTimer` / `strictSchedule`; owner's choices): a timer turns it on
+  now and off at its end; a weekly schedule (a `Schedule`, overnight allowed) turns it on and off at
+  its hours (`auto`: on by one of them, so a key's strict mode stays on after). Both need the PIN and
+  the service (no key). While one runs it is **locked** (`Strict.locked`): no key tag ends it (the
+  key tag screen says "Locked until 22:00", the in-app unlock rejects with code `locked`), only its
+  end or the emergency unlock, which also skips the rest of that window (`skipped`). While strict
+  mode is on a timer only gets longer and the schedule only longer (`scheduleChange`), never removed.
+  No alarm: `Strict.settle(now, minuteOfWeek)` runs whenever `State.strict` is read (turning on:
+  blocking on, pause ended); with a timer or schedule the service keeps Settings and the installers
+  listened (`Engine.strictSoon`) and reads strict mode again when one of their windows shows.
 - **A key tag with Shield closed toggles strict mode** (`KeyActivity` → `Control.toggleWithKey`,
   decided by `core/KeyToggle`): on → off; off → on (blocking on, pause ended) when the PIN,
   uninstall protection (the device admin) and the accessibility service are there. Otherwise nothing
@@ -176,7 +187,7 @@ Battery comes first: Shield runs all day on the owner's phone.
 - **Listen to as little as possible.** `packageNames` is set at runtime to the apps switched on
   (plus apps with a wait screen; plus the apps of modes that are on or have a schedule, minus those
   never blocked; plus launchers only while a wait screen is on; plus Settings and the installers only
-  while strict mode is on). Nothing on: a dummy package, so no event arrives at all.
+  while strict mode is on or has a timer or schedule). Nothing on: a dummy package, so no event arrives at all.
 - **Only three event types** (window state, window content, view scrolled), `notificationTimeout`
   120 ms. No key events, no clicks, no windows-changed events.
 - **Event-driven, never polling.** No loop, no timer while an app is open. One pending `Handler`

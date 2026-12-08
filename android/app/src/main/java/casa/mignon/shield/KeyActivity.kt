@@ -55,6 +55,8 @@ class KeyActivity : Activity() {
             // The same tap seen again: nothing changed, nothing to say (a screen already showing stays)
             KeyToggle.Result.Repeat -> if (screen?.showing != true) done()
             KeyToggle.Result.Unknown -> say(getString(R.string.key_unknown), getString(R.string.app_name), UNKNOWN)
+            // A timer or the schedule holds it: still on, until when
+            is KeyToggle.Result.Locked -> say(getString(R.string.strict_on_title), Control.lockedLine(), ON)
             is KeyToggle.Result.NotReady -> {
                 // Shield's Strict tab, with one line saying what's missing (ShieldPlugin.takeLaunch)
                 ShieldPlugin.launch = "strict:" + r.missing.name.lowercase()

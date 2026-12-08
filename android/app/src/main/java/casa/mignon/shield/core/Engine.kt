@@ -78,6 +78,9 @@ class Engine(
 ) {
     var config = Config()
     var strictOn = false
+    /** A strict timer or schedule exists: strict mode may turn on by itself, so Settings stays listened
+     *  (the service reads strict mode again when one of its screens shows) */
+    var strictSoon = false
     var pausedUntil = 0L
     /** Launcher packages: listened only while a wait screen is on, so going Home counts as leaving */
     var launchers: Set<String> = emptySet()
@@ -123,7 +126,7 @@ class Engine(
             if (wanted || strictOn) out += rules.packagesOf(p)
         }
         if (c.enabled && c.friction.apps.isNotEmpty()) out += launchers
-        if (strictOn) out += rules.guard.packages
+        if (strictOn || strictSoon) out += rules.guard.packages
         out += Modes.watched(c, neverBlocked())
         return out.toList()
     }

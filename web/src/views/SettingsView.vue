@@ -2,7 +2,8 @@
 // Settings: the kit's page without sign-in, in tabs (/settings/<tab>). General is the kit's:
 // Appearance (with the block screen's preview) and About (the GitHub releases check), with Shield's
 // screen-time report (on, usage access, notifications, Monday's time). Then Shield's:
-// Strict (PIN, key tags, turn on; off only with a key tag or the 24-hour emergency unlock), Access
+// Strict (PIN, key tags, turn on; off only with a key tag or the 24-hour emergency unlock; a timer
+// and a schedule, StrictTimeCard), Access
 // (accessibility, uninstall protection, NFC, usage access, notifications) and Backup (the settings as one file). Strict mode
 // applies on every tab: the native side refuses anything that loosens.
 import { computed, ref } from 'vue';
@@ -16,6 +17,7 @@ import { toast } from '@beedywool/kit/lib/ui';
 import { confirmAction, confirmDelete } from '@beedywool/kit/lib/confirm';
 import { now, shortLeft } from '@beedywool/kit/lib/format';
 import NewPinDialog from '@/components/NewPinDialog.vue';
+import StrictTimeCard from '@/components/StrictTimeCard.vue';
 import { Shield, bridgeError, type KeyInfo } from '@/lib/shield';
 import { guarded, refresh, state, tagNote } from '@/lib/state';
 import { PLATFORMS, fromClock, toClock } from '@/lib/config';
@@ -31,6 +33,8 @@ const TABS: SettingsTab[] = [
 
 const s = computed(() => state.status!);
 const strict = computed(() => s.value.strict);
+/** A timer or the schedule holds strict mode on: no key tag ends it */
+const locked = computed(() => strict.value.lockedUntil > now.value);
 const emergencyLeft = computed(() => Math.max(0, strict.value.emergencyAt - now.value));
 
 const dateText = (t: number) =>
@@ -280,9 +284,11 @@ async function importBackup() {
                         </div>
                         <p class="muted small lead">
                             {{
-                                strict.on
-                                    ? `On since ${dateText(strict.since)}. A key tag turns it off.`
-                                    : 'A key tag turns strict mode on and off.'
+                                locked
+                                    ? `On since ${dateText(strict.since)}. Locked until ${dateText(strict.lockedUntil)}.`
+                                    : strict.on
+                                      ? `On since ${dateText(strict.since)}. A key tag turns it off.`
+                                      : 'A key tag turns strict mode on and off.'
                             }}
                         </p>
                         <M3Reveal :show="Boolean(tagMissing)">
@@ -371,6 +377,7 @@ async function importBackup() {
                                 </template>
                                 <template v-else>
                                     <button
+                                        v-if="!locked"
                                         type="button"
                                         class="btn btn-filled st"
                                         :disabled="!s.nfc.supported"
@@ -408,7 +415,9 @@ async function importBackup() {
                         </div>
                     </section>
                 </div>
-                <div class="col" />
+                <div class="col">
+                    <StrictTimeCard />
+                </div>
             </div>
             <NewPinDialog v-model="pinOpen" :change="strict.pinSet" />
             <M3Dialog v-model="pairOpen" title="Add a key tag">

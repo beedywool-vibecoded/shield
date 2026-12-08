@@ -3,13 +3,21 @@
 // same strict-mode rules as the native side (config.ts mirrors Policy.kt). The screenshot script
 // sets `window.shieldFake` before the app starts: the state, whether a tag touches by itself.
 import { WebPlugin } from '@capacitor/core';
-import { defaultConfig, loosens, PLATFORMS, type Config, type PlatformKey } from './config';
+import { defaultConfig, loosens, PLATFORMS, type Config, type ModeSchedule, type PlatformKey } from './config';
 import type { DayCounts, DayUsage, KeyInfo, PhoneApp, ReportData, ScanOp, ShieldPlugin, Status } from './shield';
 import { addDays, mondayOf, weekKey } from './report';
 
 interface FakeState {
     config: Config;
-    strict: { on: boolean; since: number; pin: string | null; keys: KeyInfo[]; emergencyAt: number };
+    strict: {
+        on: boolean;
+        since: number;
+        pin: string | null;
+        keys: KeyInfo[];
+        emergencyAt: number;
+        until?: number;
+        schedule?: ModeSchedule | null;
+    };
     pausedUntil: number;
     service: boolean;
     admin: boolean;
@@ -218,6 +226,9 @@ export class FakeShield extends WebPlugin implements ShieldPlugin {
                     emergencyAt: st.emergencyAt,
                     waitUntil: 0,
                     unlocked: now < this.sessionUntil,
+                    until: st.until ?? 0,
+                    schedule: st.schedule ?? null,
+                    lockedUntil: st.on && (st.until ?? 0) > now ? (st.until ?? 0) : 0,
                 },
                 pausedUntil: this.s.pausedUntil,
                 now,
@@ -359,6 +370,27 @@ export class FakeShield extends WebPlugin implements ShieldPlugin {
         return this.status();
     }
 
+    async strictTimer(o: { minutes: number }) {
+        const st = this.s.strict;
+        if (!st.pin) throw new CodedError('Set a PIN first.', 'not_ready');
+        if (!this.s.service) throw new CodedError('Turn on Shield in Accessibility first.', 'not_ready');
+        const now = Date.now();
+        st.until = Math.max(st.until ?? 0, now + o.minutes * 60_000);
+        if (!st.on) Object.assign(st, { on: true, since: now, emergencyAt: 0 });
+        this.s.config.enabled = true;
+        this.s.pausedUntil = 0;
+        this.save();
+        return this.status();
+    }
+    async strictSchedule(o: { schedule: ModeSchedule | null }) {
+        const st = this.s.strict;
+        if (o.schedule && !st.pin) throw new CodedError('Set a PIN first.', 'not_ready');
+        if (st.on && st.schedule && !o.schedule)
+            throw new CodedError('Strict mode is on: its schedule stays.', 'strict');
+        st.schedule = o.schedule;
+        this.save();
+        return this.status();
+    }
     async strictOn() {
         const st = this.s.strict;
         if (!st.pin) throw new CodedError('Set a PIN first.', 'not_ready');

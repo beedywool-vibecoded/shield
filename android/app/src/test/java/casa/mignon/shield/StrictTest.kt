@@ -74,11 +74,11 @@ class StrictTest {
     @Test fun emergencyUnlockOpensAfter24Hours() {
         val s = Strict(on = true, since = 0).requestEmergency(1000)
         assertEquals(1000 + Strict.EMERGENCY_MS, s.emergencyAt)
-        assertTrue(s.settle(1000 + Strict.EMERGENCY_MS - 1).on)
-        assertFalse(s.settle(1000 + Strict.EMERGENCY_MS).on)
+        assertTrue(s.settle(1000 + Strict.EMERGENCY_MS - 1, 0).on)
+        assertFalse(s.settle(1000 + Strict.EMERGENCY_MS, 0).on)
         // Asking twice doesn't push it back; cancelling keeps strict on
         assertEquals(s.emergencyAt, s.requestEmergency(50_000).emergencyAt)
-        assertTrue(s.cancelEmergency().settle(Long.MAX_VALUE).on)
+        assertTrue(s.cancelEmergency().settle(Long.MAX_VALUE, 0).on)
         // Outside strict mode there is nothing to unlock
         assertEquals(0, Strict().requestEmergency(1000).emergencyAt)
     }

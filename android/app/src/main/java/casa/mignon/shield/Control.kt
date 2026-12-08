@@ -87,12 +87,28 @@ object Control {
     }
 
     /** A tag with this UID and secret turns strict mode off when it is a paired key. */
-    fun unlockWithKey(c: Context, uid: String, secret: ByteArray?): Boolean {
+    enum class Unlock { DONE, NOT_A_KEY, LOCKED }
+
+    /** A timer or the schedule's window (Strict.locked) keeps strict mode on: the key changes nothing. */
+    fun unlockWithKey(c: Context, uid: String, secret: ByteArray?): Unlock {
         State.init(c)
         val s = State.strict
-        if (Keys.match(s.keys, uid, secret) == null) return false
-        if (s.on) State.setStrict(s.copy(on = false, since = 0, emergencyAt = 0, fails = 0, waitUntil = 0))
-        return true
+        if (Keys.match(s.keys, uid, secret) == null) return Unlock.NOT_A_KEY
+        val now = System.currentTimeMillis()
+        if (s.locked(now, ZoneClock().minuteOfWeek(now))) return Unlock.LOCKED
+        if (s.on) State.setStrict(s.copy(on = false, since = 0, emergencyAt = 0, fails = 0, waitUntil = 0, auto = false))
+        return Unlock.DONE
+    }
+
+    /** "Locked until 22:00" (or "until Tue 22:00" past today), for a key tag refused by a timer or schedule */
+    fun lockedLine(): String {
+        val now = System.currentTimeMillis()
+        val end = State.strict.lockedUntil(now, ZoneClock().minuteOfWeek(now))
+        val z = java.time.Instant.ofEpochMilli(end).atZone(java.time.ZoneId.systemDefault())
+        val today = java.time.LocalDate.now()
+        val time = "%02d:%02d".format(z.hour, z.minute)
+        return if (z.toLocalDate() == today) "Locked until $time"
+        else "Locked until " + z.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) + " $time"
     }
 
     /**
@@ -102,8 +118,9 @@ object Control {
     fun toggleWithKey(c: Context, uid: String, secret: ByteArray?): KeyToggle.Result {
         State.init(c)
         val mono = SystemClock.elapsedRealtime()
-        val r = KeyToggle.decide(State.strict, uid, secret, adminActive(c), serviceEnabled(c), System.currentTimeMillis(), mono, State.lastKeyToggle)
-        if (r is KeyToggle.Result.TurnedOff || r is KeyToggle.Result.TurnedOn) State.lastKeyToggle = mono
+        val now = System.currentTimeMillis()
+        val r = KeyToggle.decide(State.strict, uid, secret, adminActive(c), serviceEnabled(c), now, mono, State.lastKeyToggle, ZoneClock().minuteOfWeek(now))
+        if (r is KeyToggle.Result.TurnedOff || r is KeyToggle.Result.TurnedOn || r is KeyToggle.Result.Locked) State.lastKeyToggle = mono
         when (r) {
             is KeyToggle.Result.TurnedOff -> State.setStrict(r.strict)
             is KeyToggle.Result.TurnedOn -> {

@@ -87,7 +87,10 @@ class ShieldPlugin : Plugin() {
                 .put("keys", keys)
                 .put("emergencyAt", s.emergencyAt)
                 .put("waitUntil", s.waitUntil)
-                .put("unlocked", now < State.pinSessionUntil))
+                .put("unlocked", now < State.pinSessionUntil)
+                .put("until", s.until)
+                .put("schedule", s.schedule?.let { JSObject().put("from", it.from).put("to", it.to).put("days", JSArray(it.days.sorted())) } ?: JSObject.NULL)
+                .put("lockedUntil", s.lockedUntil(now, clock.minuteOfWeek(now))))
             .put("pausedUntil", State.pausedUntil)
             .put("now", now)
             .put("service", Control.serviceEnabled(context))
@@ -385,6 +388,50 @@ class ShieldPlugin : Plugin() {
         call.resolve(status())
     }
 
+    /** What strict mode needs before a timer or a schedule may turn it on, or null */
+    private fun strictMissing(s: casa.mignon.shield.core.Strict): String? = when {
+        s.pin == null -> "Set a PIN first."
+        !Control.serviceEnabled(context) -> "Turn on Shield in Accessibility first."
+        else -> null
+    }
+
+    /**
+     * Strict mode for `minutes` (1 to a week), locked until the end; while a timer runs, only longer.
+     * Turning on also turns blocking on and ends a pause, like the button.
+     */
+    @PluginMethod
+    fun strictTimer(call: PluginCall) {
+        val minutes = call.getInt("minutes") ?: 0
+        val ms = minutes * 60_000L
+        if (minutes < 1 || ms > casa.mignon.shield.core.Strict.MAX_TIMER_MS) return call.reject("Pick a time up to a week.", "bad_input")
+        val s = State.strict
+        strictMissing(s)?.let { return call.reject(it, "not_ready") }
+        val now = System.currentTimeMillis()
+        if (!s.on) {
+            if (!State.config.enabled) State.setConfig(State.config.copy(enabled = true))
+            if (State.pausedUntil > 0) State.setPaused(0)
+            State.pinSessionUntil = 0
+        }
+        State.setStrict(s.withTimer(now, ms))
+        call.resolve(status())
+    }
+
+    /** The weekly window strict mode is on in (`schedule` null: none). While strict mode is on, only longer (and the PIN). */
+    @PluginMethod
+    fun strictSchedule(call: PluginCall) {
+        val o = call.getObject("schedule")
+        val next = if (o == null) null else (casa.mignon.shield.core.Strict.parseSchedule(JSONObject(o.toString()))
+            ?: return call.reject("Pick the days and two different times.", "bad_input"))
+        val s = State.strict
+        if (next != null) strictMissing(s)?.let { return call.reject(it, "not_ready") }
+        if (!unlocked(call)) return
+        s.scheduleChange(next)?.let { return call.reject(it, "strict") }
+        State.setStrict(s.copy(schedule = next, skipped = false))
+        // Read again: a window that is on now turns strict mode on at once
+        State.strict
+        call.resolve(status())
+    }
+
     @PluginMethod
     fun emergency(call: PluginCall) {
         val s = State.strict
@@ -459,8 +506,10 @@ class ShieldPlugin : Plugin() {
                 State.setStrict(State.strict.let { it.copy(keys = it.keys + key) })
                 result.put("key", JSObject().put("uid", key.uid).put("name", key.name).put("added", key.added))
             } else {
-                if (!Control.unlockWithKey(context, uid, KeyRecord.secretOf(KeyTagOps.read(tag)))) {
-                    throw ScanError("wrong_tag", "This tag isn't one of your keys.")
+                when (Control.unlockWithKey(context, uid, KeyRecord.secretOf(KeyTagOps.read(tag)))) {
+                    Control.Unlock.NOT_A_KEY -> throw ScanError("wrong_tag", "This tag isn't one of your keys.")
+                    Control.Unlock.LOCKED -> throw ScanError("locked", Control.lockedLine() + ".")
+                    Control.Unlock.DONE -> {}
                 }
             }
             pending = null

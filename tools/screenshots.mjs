@@ -342,7 +342,7 @@ for (const t of TABS) {
 // Strict: nothing set up, then the PIN and a key tag, then strict mode
 await go(p, '/settings/strict');
 await settle(p, 1200);
-await p.getByRole('button', { name: 'Set', exact: true }).click();
+await p.getByRole('button', { name: 'Set', exact: true }).first().click();
 await settle(p);
 await dlg(p).getByLabel('PIN', { exact: true }).fill('1234');
 await dlg(p).getByLabel('Again').fill('1234');
@@ -390,6 +390,23 @@ await dlg(p)
     .click();
 await settle(p, 1200);
 await shot(p, 'settings-emergency-360');
+await p.context().close();
+
+// Strict mode on a timer and a schedule: the card, the timer dialog, the schedule dialog
+p = await open({ state: { strict: READY, admin: true } });
+await go(p, '/settings/strict');
+await settle(p, 1200);
+await p.getByRole('button', { name: 'Start' }).click();
+await settle(p);
+await shot(p, 'strict-timer-dialog-360', false);
+await dlg(p).getByRole('button', { name: 'Start' }).click();
+await settle(p, 1200);
+await p.getByRole('button', { name: 'Set', exact: true }).last().click();
+await settle(p);
+await shot(p, 'strict-schedule-dialog-360', false);
+await dlg(p).getByRole('button', { name: 'Save' }).click();
+await settle(p, 1200);
+await shot(p, 'settings-strict-timer-360');
 await p.context().close();
 
 // A key tag tapped with Shield closed, uninstall protection off: the Strict tab says so

@@ -24,6 +24,7 @@ export const ICONS = {
     accessibility: 'accessibility_new',
     phone: 'phone_android',
     emergency: 'lock_clock',
+    timer: 'timer',
     backup: 'backup',
     restore: 'settings_backup_restore',
     // Modes: the card, the app list's boxes, and the icons a mode may take (MODE_ICONS in config.ts)

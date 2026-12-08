@@ -18,6 +18,10 @@ data class PinRecord(val salt: String, val hash: String, val iterations: Int)
  *   emergency unlock 24 h after it was asked for (cancellable).
  * - While it is on, settings need the PIN and may only get stricter (Policy.loosens), Shield can't
  *   be switched off or paused, and Beacon's "turn off" is refused.
+ * - A timer ("strict for 2 h", [until]) or a weekly [schedule] turns it on by itself and off at its
+ *   end ([auto]). While one runs it is locked: no key tag ends it, only its end or the emergency
+ *   unlock (which also skips the rest of the schedule's window, [skipped]). Both may only get longer
+ *   while strict mode is on. No alarm: [settle] compares the time whenever strict mode is read.
  */
 data class Strict(
     val on: Boolean = false,
@@ -29,9 +33,67 @@ data class Strict(
     /** Wrong PINs in a row, and the wait they started */
     val fails: Int = 0,
     val waitUntil: Long = 0,
+    /** The timer's end (0: none): locked on until then */
+    val until: Long = 0,
+    /** The weekly window it is on in (null: none; `always` is false) */
+    val schedule: Schedule? = null,
+    /** On because of the timer or the schedule (not a key or the button): goes off when both end */
+    val auto: Boolean = false,
+    /** The emergency unlock ended the schedule's current window: it stays off until the window ends */
+    val skipped: Boolean = false,
 ) {
-    /** Strict mode as it is at `now`: the emergency unlock, once due, turns it off. */
-    fun settle(now: Long): Strict = if (on && emergencyAt in 1..now) copy(on = false, since = 0, emergencyAt = 0) else this
+    /** In the schedule's window now (and not skipped) */
+    fun inWindow(minuteOfWeek: Int): Boolean = !skipped && schedule?.covers(minuteOfWeek) == true
+
+    /** A timer or the schedule's window holds it on: no key tag turns it off */
+    fun locked(now: Long, minuteOfWeek: Int): Boolean = on && (until > now || inWindow(minuteOfWeek))
+
+    /** When the lock ends (the later of the timer and the window's end), or 0 when not locked */
+    fun lockedUntil(now: Long, minuteOfWeek: Int): Long {
+        if (!locked(now, minuteOfWeek)) return 0
+        var end = if (until > now) until else 0L
+        if (inWindow(minuteOfWeek)) {
+            var m = 0
+            while (m < 7 * 1440 && schedule!!.covers((minuteOfWeek + m) % (7 * 1440))) m++
+            // To the minute: the window ends at the start of the first minute it doesn't cover
+            val windowEnd = now - now % 60_000L + m * 60_000L
+            end = maxOf(end, windowEnd)
+        }
+        return end
+    }
+
+    /**
+     * Strict mode as it is at `now`: the emergency unlock, once due, turns it off (with the timer and
+     * the rest of the window); a window that started turns it on; once the timer and the window that
+     * turned it on are both over, it goes off.
+     */
+    fun settle(now: Long, minuteOfWeek: Int): Strict {
+        var s = this
+        if (s.on && s.emergencyAt in 1..now) {
+            s = s.copy(on = false, since = 0, emergencyAt = 0, until = 0, auto = false, skipped = s.schedule?.covers(minuteOfWeek) == true)
+        }
+        if (s.skipped && s.schedule?.covers(minuteOfWeek) != true) s = s.copy(skipped = false)
+        if (s.until in 1..now) s = s.copy(until = 0)
+        val window = s.inWindow(minuteOfWeek)
+        if (!s.on && window) s = s.copy(on = true, since = now, auto = true, emergencyAt = 0)
+        if (s.on && s.auto && s.until == 0L && !window) s = s.copy(on = false, since = 0, auto = false, emergencyAt = 0)
+        return s
+    }
+
+    /** Strict mode on for `ms` from `now`, or longer: a timer never gets shorter. On by the timer when it was off. */
+    fun withTimer(now: Long, ms: Long): Strict {
+        val end = maxOf(until, now + ms)
+        return if (on) copy(until = end) else copy(on = true, since = now, auto = true, until = end, emergencyAt = 0)
+    }
+
+    /** Why this schedule can't replace the current one now, or null. While strict mode is on it may only get longer. */
+    fun scheduleChange(next: Schedule?): String? {
+        if (!on) return null
+        val cur = schedule ?: return null
+        if (next == null) return "Strict mode is on: its schedule stays."
+        if (!Policy.scheduleWithin(cur, next)) return "Strict mode is on: its schedule can only get longer."
+        return null
+    }
 
     fun requestEmergency(now: Long): Strict = if (!on || emergencyAt > 0) this else copy(emergencyAt = now + EMERGENCY_MS)
     fun cancelEmergency(): Strict = copy(emergencyAt = 0)
@@ -44,9 +106,25 @@ data class Strict(
         .put("emergencyAt", emergencyAt)
         .put("fails", fails)
         .put("waitUntil", waitUntil)
+        .put("until", until)
+        .put("schedule", schedule?.let { JSONObject().put("from", it.from).put("to", it.to).put("days", JSONArray(it.days.sorted())) } ?: JSONObject.NULL)
+        .put("auto", auto)
+        .put("skipped", skipped)
 
     companion object {
         const val EMERGENCY_MS = 24 * 3600_000L
+        /** The longest timer: a week */
+        const val MAX_TIMER_MS = 7 * 24 * 3600_000L
+
+        /** A weekly window: from and to in minutes of the day (to before from: past midnight), days 1 (Monday) to 7 */
+        fun parseSchedule(o: JSONObject): Schedule? {
+            val from = o.optInt("from", -1)
+            val to = o.optInt("to", -1)
+            val a = o.optJSONArray("days") ?: return null
+            val days = (0 until a.length()).map { a.optInt(it) }.filter { it in 1..7 }.toSet()
+            if (from !in 0 until 1440 || to !in 0 until 1440 || from == to || days.isEmpty()) return null
+            return Schedule(always = false, from = from, to = to, days = days)
+        }
 
         fun parse(text: String?): Strict = try {
             val o = JSONObject(text ?: "{}")
@@ -63,6 +141,10 @@ data class Strict(
                 emergencyAt = o.optLong("emergencyAt"),
                 fails = o.optInt("fails"),
                 waitUntil = o.optLong("waitUntil"),
+                until = o.optLong("until"),
+                schedule = o.optJSONObject("schedule")?.let { parseSchedule(it) },
+                auto = o.optBoolean("auto"),
+                skipped = o.optBoolean("skipped"),
             )
         } catch (e: Exception) {
             Strict()

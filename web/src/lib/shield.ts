@@ -2,7 +2,7 @@
 // settings and enforces strict mode; this side shows and edits them. In a browser (development,
 // screenshots) the fake in shieldFake.ts stands in, so every page can be shown without a phone.
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
-import type { Config, PlatformKey } from './config';
+import type { Config, ModeSchedule, PlatformKey } from './config';
 
 export interface DayCounts {
     /** Blocks */
@@ -32,6 +32,12 @@ export interface Status {
         waitUntil: number;
         /** The PIN was typed in the last 5 minutes */
         unlocked: boolean;
+        /** The timer's end (0: none): locked on until then */
+        until: number;
+        /** The weekly window strict mode is on in (null: none) */
+        schedule: ModeSchedule | null;
+        /** A timer or the schedule's window holds it on until then (0: not locked); no key tag ends it */
+        lockedUntil: number;
     };
     pausedUntil: number;
     /** The phone's clock when this was read */
@@ -102,6 +108,7 @@ export type ErrorCode =
     | 'wrong'
     | 'wait'
     | 'strict'
+    | 'locked'
     | 'not_ready'
     | 'cancelled'
     | 'no_nfc'
@@ -146,6 +153,10 @@ export interface ShieldPlugin {
     /** Rejects 'not_ready' with what is missing */
     strictOn(): Promise<Status>;
     emergency(o: { request: boolean }): Promise<Status>;
+    /** Strict mode for `minutes` from now, locked until the end (a running timer only gets longer) */
+    strictTimer(o: { minutes: number }): Promise<Status>;
+    /** The weekly window strict mode turns on and off in (null: none); while on, only longer */
+    strictSchedule(o: { schedule: ModeSchedule | null }): Promise<Status>;
     removeKey(o: { uid: string }): Promise<Status>;
     /** Waits for a tag: 'pair' writes a new key on it, 'unlock' turns strict mode off with a paired key */
     scan(o: ScanOp): Promise<{ status: Status; key?: KeyInfo }>;
