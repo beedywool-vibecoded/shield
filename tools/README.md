@@ -1,8 +1,8 @@
 # Tools
 
 Shield's own tools. The shared ones ship in the kit (`node_modules/@beedywool/kit/tools`): the icon
-font subset (`npm run icons` in `web/`), the jump scan and the alignment check (`npm run jumpscan` /
-`npm run aligncheck` at the root).
+font subset (`bun run icons` in `web/`), the jump scan and the alignment check (`bun run jumpscan` /
+`bun run aligncheck` at the root).
 
 | Script                | What it does                                                                                                                                        |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |

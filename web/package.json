@@ -3,16 +3,17 @@
     "version": "0.4.0",
     "private": true,
     "type": "module",
+    "packageManager": "bun@1.4.5",
     "scripts": {
         "dev": "vite",
         "build": "vue-tsc --noEmit && vite build",
         "preview": "vite preview",
-        "test": "node --import @beedywool/kit/tools/node-test-hooks.mjs --test 'src/**/*.test.ts'",
+        "test": "bun test --parallel ./src",
         "icons": "sh node_modules/@beedywool/kit/tools/build-icons.sh",
         "sync": "cap sync android"
     },
     "dependencies": {
-        "@beedywool/kit": "https://github.com/beedywool-vibecoded/kit/releases/download/v0.5.2/beedywool-kit-0.5.2.tgz",
+        "@beedywool/kit": "https://github.com/beedywool-vibecoded/kit/releases/download/v0.6.0/beedywool-kit-0.6.0.tgz",
         "@capacitor/android": "^9.1.0",
         "@capacitor/app": "^9.0.2",
         "@capacitor/core": "^9.1.0",
@@ -26,7 +27,7 @@
         "@vitejs/plugin-vue": "^6.0.10",
         "@vue/tsconfig": "^0.8.1",
         "typescript": "~5.9",
-        "vite": "^7.3.7",
+        "vite": "^8.4.2",
         "vue-tsc": "^3.3.13"
     }
 }

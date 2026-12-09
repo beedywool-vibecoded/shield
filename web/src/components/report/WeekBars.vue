@@ -21,12 +21,8 @@ const label = (d: WeekDay) =>
 <template>
     <div class="wbars">
         <div class="plot">
-            <span class="grid" style="bottom: 100%"
-                ><span class="small muted">{{ duration(top) }}</span></span
-            >
-            <span class="grid" style="bottom: 50%"
-                ><span class="small muted">{{ duration(top / 2) }}</span></span
-            >
+            <span class="grid" style="bottom: 100%"><span class="small muted">{{ duration(top) }}</span></span>
+            <span class="grid" style="bottom: 50%"><span class="small muted">{{ duration(top / 2) }}</span></span>
             <button
                 v-for="d in days"
                 :key="d.key"

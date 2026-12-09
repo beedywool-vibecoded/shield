@@ -85,7 +85,7 @@ Keep the tags away from the phone, somewhere that takes effort to reach.
 
 ## Prerequisites (to build)
 
-- **Node 24** and npm
+- **Bun** 1.4
 - **JDK 21** (Android Gradle Plugin 9 doesn't run on newer JDKs). Gradle finds it through
   `android/gradle/gradle-daemon-jvm.properties`.
 - **Android SDK** with platform 37 and build tools, for example in `~/Android/Sdk`. Put
@@ -94,9 +94,9 @@ Keep the tags away from the phone, somewhere that takes effort to reach.
 ## Build
 
 ```sh
-npm install                                   # root: lint and format tools, the kit
-cd web && npm install && npm run build && npm test
-npx cap sync android                          # copies web/dist into the Android project
+bun install                                   # root: lint and format tools, the kit
+cd web && bun install && bun run build && bun run test
+bunx --bun cap sync android                   # copies web/dist into the Android project
 cd ../android
 ./gradlew --no-daemon testDebugUnitTest       # JVM tests: detectors, engine, strict mode, keys
 ./gradlew --no-daemon assembleDebug           # app/build/outputs/apk/debug/app-debug.apk
@@ -104,7 +104,7 @@ cd ../android
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-To work on the UI without a phone, run `cd web && npm run dev` (or `npm run build && npx vite preview`).
+To work on the UI without a phone, run `cd web && bun run dev` (or `bun run build && bunx --bun vite preview`).
 The browser uses a fake bridge that keeps its state in `localStorage` and taps a tag 1.5 s after a
 scan starts; control it from the console with `window.shieldFake`.
 

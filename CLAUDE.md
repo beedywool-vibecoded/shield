@@ -244,15 +244,15 @@ Every heavy command under the cap, in `background.slice`:
 `systemd-run --user --scope -q --slice=background.slice -p MemoryMax=3G -p MemorySwapMax=0 <cmd>`.
 
 ```sh
-npm install && npm run format && npm run lint                  # root: Prettier and ESLint (web, tools)
-cd web && npm install && npm run build && npm test             # vue-tsc + vite, then node:test
-cd web && npm run dev                                          # the UI in a browser with the fake bridge
-cd web && npx cap sync android                                 # copy web/dist and the plugins into android/
+bun install && bun run format && bun run lint                  # root: oxfmt and oxlint (web, tools)
+cd web && bun install && bun run build && bun run test         # vue-tsc + vite, then bun test
+cd web && bun run dev                                          # the UI in a browser with the fake bridge
+cd web && bunx --bun cap sync android                          # copy web/dist and the plugins into android/
 cd android && ./gradlew --no-daemon testDebugUnitTest          # JVM tests (detectors, engine, strict, keys)
 cd android && ./gradlew --no-daemon lintDebug assembleRelease
 node tools/build-app-icons.mjs                                 # favicon + adaptive icon from the glyph
 node tools/build-native-font.mjs                               # the kit's font for the block screen (fontTools)
-cd web && npm run icons                                        # icon font subset after adding an icon
+cd web && bun run icons                                        # icon font subset after adding an icon
 PW_MODULES=<node_modules with playwright-core> node tools/screenshots.mjs http://localhost:4173 screenshots/<version>/<feature>
 ```
 
